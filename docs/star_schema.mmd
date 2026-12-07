@@ -1,0 +1,48 @@
+erDiagram
+    dim_tanggal {
+        int     tanggal_key    PK
+        date    tanggal
+        int     hari
+        int     bulan
+        string  nama_bulan
+        int     kuartal
+        int     tahun
+        string  nama_hari
+        bool    is_weekend
+        int     minggu_tahun
+    }
+
+    dim_produk {
+        int     produk_key     PK
+        string  nama_produk
+        string  kategori
+    }
+
+    dim_pelanggan {
+        int     pelanggan_key  PK
+        string  nama_pelanggan
+        string  kota
+    }
+
+    dim_saluran {
+        int     saluran_key    PK
+        string  saluran
+        string  metode_bayar
+    }
+
+    fact_penjualan {
+        int     penjualan_key  PK
+        int     tanggal_key    FK
+        int     produk_key     FK
+        int     pelanggan_key  FK
+        int     saluran_key    FK
+        string  transaction_id
+        int     harga_satuan
+        int     qty
+        int     total_harga
+    }
+
+    dim_tanggal   ||--o{ fact_penjualan : "tanggal_key"
+    dim_produk    ||--o{ fact_penjualan : "produk_key"
+    dim_pelanggan ||--o{ fact_penjualan : "pelanggan_key"
+    dim_saluran   ||--o{ fact_penjualan : "saluran_key"

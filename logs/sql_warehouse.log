@@ -1,0 +1,71 @@
+
+=== VALIDASI WAREHOUSE ===
+
+V1: Row count fact_penjualan vs clean_data (harus sama)
+ baris_clean_data | baris_fact | selisih 
+------------------+------------+---------
+             4260 |       4260 |       0
+(1 row)
+
+V2: Orphan FK ke dim_tanggal (harus 0)
+ pelanggaran 
+-------------
+           0
+(1 row)
+
+V3: Orphan FK ke dim_produk (harus 0)
+ pelanggaran 
+-------------
+           0
+(1 row)
+
+V4: Orphan FK ke dim_pelanggan (harus 0)
+ pelanggaran 
+-------------
+           0
+(1 row)
+
+V5: Orphan FK ke dim_saluran (harus 0)
+ pelanggaran 
+-------------
+           0
+(1 row)
+
+V6: Mismatch total_harga di fact (harus 0)
+ pelanggaran 
+-------------
+           0
+(1 row)
+
+V7: SUM total_harga clean_data vs fact (selisih harus 0)
+ sum_clean  |  sum_fact  | selisih 
+------------+------------+---------
+ 3366404000 | 3366404000 |       0
+(1 row)
+
+V8: Duplikat transaction_id di fact (harus 0)
+ pelanggaran 
+-------------
+           0
+(1 row)
+
+V9: tanggal_key di fact tidak ada di dim_tanggal (harus 0)
+ pelanggaran 
+-------------
+           0
+(1 row)
+
+
+--- Ukuran tabel ---
+     tabel      | estimasi_baris 
+----------------+----------------
+ clean_data     |           4260
+ dim_pelanggan  |           4125
+ dim_produk     |             22
+ dim_saluran    |             15
+ dim_tanggal    |            731
+ fact_penjualan |           4260
+(6 rows)
+
+
+=== VALIDASI SELESAI ===

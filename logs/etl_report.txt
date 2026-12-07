@@ -1,0 +1,49 @@
+=================================================================
+  ETL REPORT — Toko Maju Data Warehouse
+  Dijalankan: 2026-12-07 19:52:24
+=================================================================
+
+LANGKAH CLEANSING
+----------------------------------------
+  Hapus duplikat baris identik
+    Sebelum=4,880  Sesudah=4,826  Dihapus=54
+    baris identik
+  Hapus transaction_id dobel
+    Sebelum=4,826  Sesudah=4,800  Dihapus=26
+    transaction_id dobel (keep first)
+  Hapus transaction_id NULL
+    Sebelum=4,800  Sesudah=4,800  Dihapus=0
+    transaction_id NULL
+  Validasi tanggal
+    Sebelum=4,800  Sesudah=4,752  Dihapus=48
+    tidak terparsing=0, di luar rentang=48
+  Validasi numerik (harga, qty)
+    Sebelum=4,752  Sesudah=4,667  Dihapus=85
+    tidak terparsing=0, harga<=0=24, qty<=0=48, outlier_harga=13
+  Perbaiki total_harga mismatch
+    Mismatch diperbaiki: 108  →  0
+    total_harga di-recalculate dari harga_satuan * qty
+  Normalisasi kategori & kota
+    Sebelum=4,667  Sesudah=4,392  Dihapus=275
+    drop kategori/kota tidak dikenali setelah mapping
+  Hapus metode_bayar NULL
+    Sebelum=4,392  Sesudah=4,260  Dihapus=132
+    drop metode_bayar NULL
+
+VERIFIKASI DI POSTGRESQL
+----------------------------------------
+  Total baris clean_data     : 4,260
+  Unique transaction_id      : 4,260
+  Rentang tanggal            : 2023-01-01 s.d. 2024-12-31
+  Mismatch total_harga       : 0  (harus 0)
+  Harga/qty invalid          : 0  (harus 0)
+
+  Distribusi kategori:
+    Aksesori                    794
+    Atasan Pria                 774
+    Alas Kaki                   586
+    Bawahan Pria                529
+    Bawahan Wanita              415
+    Tas                         399
+    Outerwear                   387
+    Atasan Wanita               376

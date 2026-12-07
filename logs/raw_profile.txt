@@ -1,0 +1,190 @@
+
+======================================================================
+  RINGKASAN UMUM
+======================================================================
+
+Total baris       : 4,880
+Total kolom       : 11
+Kolom             : transaction_id, tanggal, nama_produk, kategori, harga_satuan, qty, total_harga, nama_pelanggan, kota, metode_bayar, saluran
+
+======================================================================
+  MISSING VALUE (NaN / '' / '-' / 'N/A')
+======================================================================
+
+Kolom                      Missing       %
+------------------------------------------
+transaction_id                   0    0.0%
+tanggal                          0    0.0%
+nama_produk                      0    0.0%
+kategori                       147    3.0%
+harga_satuan                     0    0.0%
+qty                              0    0.0%
+total_harga                      0    0.0%
+nama_pelanggan                 148    3.0%
+kota                           146    3.0%
+metode_bayar                   145    3.0%
+saluran                          0    0.0%
+
+======================================================================
+  DUPLIKAT
+======================================================================
+
+Baris identik duplikat     : 54
+Transaction_id dobel       : 80
+
+======================================================================
+  TRANSACTION ID
+======================================================================
+
+Total tidak-null           : 4,880
+Unik                       : 4,800
+Dobel (total - unik)       : 80
+Missing transaction_id     : 0
+
+======================================================================
+  KOLOM TANGGAL
+======================================================================
+
+Dapat di-parse             : 4,880
+Tidak dapat di-parse       : 0
+Tanggal masa depan (>2024) : 48
+Tanggal terlalu lama(<2020): 0
+Format DD/MM/YYYY    : 2,432
+Format YYYY-MM-DD    : 1,730
+Format DD-Mon-YYYY   : 718
+
+======================================================================
+  NUMERIK — HARGA_SATUAN
+======================================================================
+
+Dapat di-parse             : 4,880
+Tidak dapat di-parse       : 0
+<= 0                       : 24
+Outlier > 10 juta          : 14
+  min   :          -1,000
+  25%   :         144,000
+  50%   :         209,000
+  75%   :         334,000
+  max   :     969,042,133
+  mean  :       1,507,075
+
+======================================================================
+  NUMERIK — TOTAL_HARGA
+======================================================================
+
+Dapat di-parse             : 4,880
+Tidak dapat di-parse       : 0
+<= 0                       : 1
+Outlier > 10 juta          : 0
+  min   :        -682,623
+  25%   :         327,000
+  50%   :         596,000
+  75%   :       1,035,000
+  max   :       4,475,000
+  mean  :         793,561
+
+======================================================================
+  NUMERIK — QTY
+======================================================================
+
+Dapat di-parse             : 4,880
+Tidak dapat di-parse       : 0
+<= 0                       : 49
+  min   :           -3.00
+  25%   :            2.00
+  50%   :            3.00
+  75%   :            4.00
+  max   :            5.00
+  mean  :            2.97
+
+======================================================================
+  VALIDASI TOTAL HARGA (total != qty x harga_satuan)
+======================================================================
+
+Baris mismatch             : 207
+
+======================================================================
+  KOLOM KATEGORI — DISTRIBUSI NILAI
+======================================================================
+
+  Aksesori                         817
+  Atasan Pria                      809
+  Alas Kaki                        634
+  Bawahan Pria                     569
+  Bawahan Wanita                   441
+  Tas                              432
+  Outerwear                        413
+  Atasan Wanita                    383
+  (missing)                        147
+  aksesoris                         18
+  Accessori                         17
+  bawahan wanita                    15
+  Alas kaki                         13
+  aksesori                          13
+  atasan Wanita                     12
+  bawahan pria                      11
+  Atasaan Pria                      11
+  Atasan  Pria                      11
+  Bawahan pria                      11
+  Atasan pria                       10
+  Alaskaki                           9
+  Atasan wanita                      9
+  Bawahan wanita                     9
+  tas                                8
+  atasan pria                        8
+  Bawhan Pria                        8
+  Atassan Wanita                     7
+  alas kaki                          7
+  OUTERWEAR                          6
+  Outer wear                         6
+  Taas                               5
+  TAS                                4
+  Outer Wear                         4
+  outerwear                          3
+
+======================================================================
+  KOLOM KOTA — DISTRIBUSI NILAI
+======================================================================
+
+  Tangerang Selatan              1,532
+  Jakarta Pusat                    527
+  Bogor                            520
+  Bekasi                           512
+  Depok                            510
+  Jakarta Selatan                  494
+  Jakarta Barat                    467
+  (missing)                        146
+  TangSel                           24
+  bogor                             17
+  tangerang selatan                 16
+  bekasi                            15
+  Bkasi                             14
+  depok                             13
+  DEPOK                             11
+  jakarta barat                     11
+  Tanggerang Selatan                10
+  BOGOR                              9
+  Tangerang  Selatan                 8
+  Jaksel                             8
+  Jakbar                             7
+  Jakarta  Selatan                   5
+  jakarta selatan                    4
+
+======================================================================
+  KOLOM METODE BAYAR — DISTRIBUSI NILAI
+======================================================================
+
+  COD                       1,006
+  E-Wallet                    947
+  Tunai                       943
+  Transfer Bank               927
+  Kartu Kredit                912
+  (missing)                   145
+
+======================================================================
+  KOLOM SALURAN — DISTRIBUSI NILAI
+======================================================================
+
+  Online                    1,641
+  Offline                   1,624
+  Marketplace               1,615

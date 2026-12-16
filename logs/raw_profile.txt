@@ -1,190 +1,133 @@
+AUDIT DATA MENTAH MSC EKSPOR-IMPOR
+Sumber: data_kotor_ekspor_impor_msc.csv
+Bentuk: 306 baris x 28 kolom
+Kolom: shipment_id, shipment_date, day_name, month_name, quarter, year, customer_id, customer_name, customer_type, product_id, product_name, category, packaging, qty, unit, unit_price, vessel_id, vessel_name, shipping_line, origin_port, origin_city, destination_port, destination_country, etd, eta, docking_date, status, membership_status
+Line ending: CRLF
+Nilai missing yang dihitung: kosong, spasi, '-', N/A/NA, nan, null, none (tanpa membedakan kapitalisasi).
 
-======================================================================
-  RINGKASAN UMUM
-======================================================================
+PROFIL KOLOM
+kolom | tipe sumber | unik nonmissing | missing | varian paling sering
+shipment_id | teks/tanggal | 300 | 0 | {'MSCID202600040': 2, 'MSCID202600038': 2, 'MSCID202600044': 2, 'MSCID202600213': 2, 'MSCID202600139': 2, 'MSCID202600259': 2, 'MSCID202600128': 1, 'MSCID202600081': 1}
+shipment_date | teks/tanggal | 282 | 0 | {'2026-01-10': 3, '2026-04-04': 3, '07 April 2026': 2, '2026-05-21': 2, '04-03-2026': 2, '05/14/2026': 2, '2026-02-04': 2, '06-11-2026': 2}
+day_name | teks/tanggal | 14 | 0 | {'Kamis': 51, 'Sabtu': 44, 'Selasa': 41, 'Jumat': 39, 'Senin': 38, 'Minggu': 35, 'Rabu': 33, 'rabu': 6}
+month_name | teks/tanggal | 17 | 0 | {'April': 47, 'Februari': 45, 'Mei': 44, 'Januari': 41, 'Juni': 39, 'Maret': 30, 'april': 9, 'juni': 8}
+quarter | teks/tanggal | 2 | 0 | {'Q2': 159, 'Q1': 147}
+year | numerik | 1 | 0 | {'2026': 306}
+customer_id | teks/tanggal | 15 | 0 | {'C1011': 33, 'C1010': 26, 'C1007': 25, 'C1009': 24, 'C1003': 24, 'C1015': 22, 'C1012': 21, 'C1001': 20}
+customer_name | teks/tanggal | 21 | 22 | {'PT Rotan Cirebon Sejahtera': 32, 'PT Kopi Nusantara Ekspor': 24, 'PT Andalan Ekspor Indonesia': 23, 'CV Rempah Nusantara': 22, 'PT Global Trading Company': 21, 'PT Kakao Sulawesi Ekspor': 19, 'PT Sumber Makmur Sejahtera': 19, 'PT Batubara Kaltim Energi': 18}
+customer_type | teks/tanggal | 7 | 0 | {'Importer': 49, 'buyer': 49, 'Exporter': 48, 'eksportir': 41, 'EKSPORTIR': 40, 'Eksportir': 40, 'Buyer': 39}
+product_id | teks/tanggal | 22 | 10 | {'P005': 22, 'P022': 19, 'P017': 17, 'P011': 17, 'P009': 17, 'P008': 16, 'P016': 15, 'P013': 15}
+product_name | teks/tanggal | 22 | 10 | {'RBD Palm Olein': 22, 'Tekstil Garmen': 20, 'RSS Karet Lembaran': 17, 'Kopi Arabika': 16, 'Arang Batok Kelapa': 16, 'Biji Kakao': 16, 'Kayu Gergajian': 16, 'Batubara Thermal': 16}
+category | teks/tanggal | 48 | 3 | {'Karet': 15, 'Sawit': 14, 'Coffee': 13, 'CHARCOAL': 12, 'Wood': 12, 'SAWIT': 11, 'nikel': 10, 'karet': 10}
+packaging | teks/tanggal | 9 | 24 | {'bulk': 44, 'Container': 42, 'container': 34, 'Bag': 34, 'Drum': 31, 'pallet': 27, 'Bulk': 26, 'bag': 23}
+qty | numerik | 276 | 0 | {'0': 6, '96': 3, '296': 2, '1329': 2, '1097': 2, '38': 2, '93': 2, '400': 2}
+unit | teks/tanggal | 8 | 0 | {'TON': 45, 'Ton': 45, 'ton': 42, 'kg': 39, 'Kg': 36, 'MT': 34, 'KG': 34, 'mt': 31}
+unit_price | numerik | 284 | 15 | {'44502': 2, '38737': 2, '9059': 2, '24538': 2, '38673': 2, '15941': 2, '15353': 2, '13892': 1}
+vessel_id | teks/tanggal | 12 | 0 | {'V1004': 35, 'V1008': 35, 'V1010': 30, 'V1003': 29, 'V1001': 28, 'V1011': 26, 'V1006': 22, 'V1000': 22}
+vessel_name | teks/tanggal | 12 | 0 | {'MSC Samudra': 35, 'MSC Andalas': 35, 'MSC Papua Star': 30, 'MSC Borneo Star': 29, 'MSC Cakrawala': 28, 'MSC Jawa Dwipa': 26, 'MSC Bahari': 22, 'MSC Nusantara': 22}
+shipping_line | teks/tanggal | 5 | 0 | {'MSC': 101, 'mediterranean shipping company': 59, 'M.S.C': 55, 'Mediterranean Shipping Company': 52, 'msc': 39}
+origin_port | teks/tanggal | 28 | 0 | {'balikpapan': 25, 'Balikpapan': 23, 'bitung': 16, 'dumai': 15, 'MAKASSAR': 14, 'DUMAI': 13, 'panjang': 13, 'Bitung': 12}
+origin_city | teks/tanggal | 9 | 0 | {'Balikpapan': 48, 'Surabaya': 39, 'Riau': 36, 'Jakarta': 35, 'Makassar': 32, 'Lampung': 31, 'Medan': 29, 'Semarang': 28}
+destination_port | teks/tanggal | 12 | 0 | {'Singapore': 36, 'Antwerp': 27, 'Jeddah': 27, 'Colombo': 27, 'Chittagong': 26, 'Hamburg': 25, 'Ningbo': 25, 'Mumbai': 24}
+destination_country | teks/tanggal | 11 | 0 | {'China': 47, 'Singapura': 36, 'Belgia': 27, 'Arab Saudi': 27, 'Sri Lanka': 27, 'Bangladesh': 26, 'Jerman': 25, 'India': 24}
+etd | teks/tanggal | 248 | 0 | {'2026-04-09': 5, '22 Juni 2026': 4, '2026-05-24': 3, '18-05-2026': 3, '2026-03-08': 3, '10-01-2026': 3, '2026-05-16': 2, '03/08/2026': 2}
+eta | teks/tanggal | 247 | 0 | {'2026-07-15': 3, '07/22/2026': 3, '2026-03-26': 3, '2026-06-12': 3, '23-06-2026': 3, '16-03-2026': 3, '21-06-2026': 3, '04/05/2026': 3}
+docking_date | teks/tanggal | 238 | 16 | {'2026-06-22': 4, '06-05-2026': 4, '22-05-2026': 3, '2026-03-16': 3, '06/25/2026': 3, '07-04-2026': 3, '2026-06-14': 3, '10-02-2026': 3}
+status | teks/tanggal | 9 | 23 | {'DOCKED': 40, 'Delayed': 38, 'in transit': 36, 'Docked': 35, 'Delivered': 28, 'Terlambat': 28, 'In Transit': 27, 'delayed': 27}
+membership_status | teks/tanggal | 8 | 36 | {'regular': 40, 'Gold': 40, 'platinum': 36, 'gold': 33, 'Regular': 33, 'silver': 31, 'Platinum': 29, 'Silver': 28}
 
-Total baris       : 4,880
-Total kolom       : 11
-Kolom             : transaction_id, tanggal, nama_produk, kategori, harga_satuan, qty, total_harga, nama_pelanggan, kota, metode_bayar, saluran
+MISSING PER KOLOM
+shipment_id: 0 (0.00%)
+shipment_date: 0 (0.00%)
+day_name: 0 (0.00%)
+month_name: 0 (0.00%)
+quarter: 0 (0.00%)
+year: 0 (0.00%)
+customer_id: 0 (0.00%)
+customer_name: 22 (7.19%)
+customer_type: 0 (0.00%)
+product_id: 10 (3.27%)
+product_name: 10 (3.27%)
+category: 3 (0.98%)
+packaging: 24 (7.84%)
+qty: 0 (0.00%)
+unit: 0 (0.00%)
+unit_price: 15 (4.90%)
+vessel_id: 0 (0.00%)
+vessel_name: 0 (0.00%)
+shipping_line: 0 (0.00%)
+origin_port: 0 (0.00%)
+origin_city: 0 (0.00%)
+destination_port: 0 (0.00%)
+destination_country: 0 (0.00%)
+etd: 0 (0.00%)
+eta: 0 (0.00%)
+docking_date: 16 (5.23%)
+status: 23 (7.52%)
+membership_status: 36 (11.76%)
 
-======================================================================
-  MISSING VALUE (NaN / '' / '-' / 'N/A')
-======================================================================
+DUPLIKAT
+Baris identik berlebih: 6
+Baris dengan shipment_id berulang setelah kemunculan pertama: 6
+shipment_id unik nonmissing: 300; kosong: 0
 
-Kolom                      Missing       %
-------------------------------------------
-transaction_id                   0    0.0%
-tanggal                          0    0.0%
-nama_produk                      0    0.0%
-kategori                       147    3.0%
-harga_satuan                     0    0.0%
-qty                              0    0.0%
-total_harga                      0    0.0%
-nama_pelanggan                 148    3.0%
-kota                           146    3.0%
-metode_bayar                   145    3.0%
-saluran                          0    0.0%
+FORMAT TANGGAL PER KOLOM (pola teks; format numerik dengan slash/hyphen ambigu)
+shipment_date: {'YYYY-MM-DD': 56, 'YYYY-MM-DD HH:MM:SS': 156, 'DD/MM/YYYY atau MM/DD/YYYY': 26, 'DD-MM-YYYY atau MM-DD-YYYY': 50, 'D Month YYYY (Indonesia)': 18, 'format lain/tidak dikenal': 0, 'kosong': 0}
+etd: {'YYYY-MM-DD': 102, 'YYYY-MM-DD HH:MM:SS': 0, 'DD/MM/YYYY atau MM/DD/YYYY': 41, 'DD-MM-YYYY atau MM-DD-YYYY': 110, 'D Month YYYY (Indonesia)': 53, 'format lain/tidak dikenal': 0, 'kosong': 0}
+eta: {'YYYY-MM-DD': 102, 'YYYY-MM-DD HH:MM:SS': 0, 'DD/MM/YYYY atau MM/DD/YYYY': 51, 'DD-MM-YYYY atau MM-DD-YYYY': 102, 'D Month YYYY (Indonesia)': 51, 'format lain/tidak dikenal': 0, 'kosong': 0}
+docking_date: {'YYYY-MM-DD': 115, 'YYYY-MM-DD HH:MM:SS': 0, 'DD/MM/YYYY atau MM/DD/YYYY': 49, 'DD-MM-YYYY atau MM-DD-YYYY': 96, 'D Month YYYY (Indonesia)': 30, 'format lain/tidak dikenal': 0, 'kosong': 16}
 
-======================================================================
-  DUPLIKAT
-======================================================================
+VALIDASI MEASURE DAN OUTLIER
+qty: tidak dapat diparse=0; <=0=14; statistik={'count': 306.0, 'mean': 1482.507, 'std': 1793.442, 'min': -4764.0, '25%': 200.25, '50%': 602.0, '75%': 3096.0, 'max': 4995.0}; outlier IQR 1.5x=3; contoh indeks=[89, 249, 278]
+unit_price: tidak dapat diparse=15; <=0=0; statistik={'count': 291.0, 'mean': 26869.485, 'std': 16511.293, 'min': 5157.0, '25%': 12763.0, '50%': 20583.0, '75%': 42632.0, 'max': 59809.0}; outlier IQR 1.5x=0; contoh indeks=[]
+unit: {'TON': 45, 'Ton': 45, 'ton': 42, 'kg': 39, 'Kg': 36, 'MT': 34, 'KG': 34, 'mt': 31}
+qty <= 0: 14
+unit_price <= 0: 0
+Urutan ETD <= ETA <= docking_date pasti tidak mungkin (seluruh interpretasi tanggal): 32
+Urutan tanggal punya tepat satu interpretasi valid: 221
+Urutan tanggal tetap ambigu (lebih dari satu interpretasi valid): 37
+Baris tidak lengkap/tidak valid diparse untuk tiga tanggal milestone: 16
+Tanggal shipment ambigu yang dapat dipilih dari day_name/month_name sumber: 24
+Tanggal shipment ambigu yang tidak terpecahkan oleh metadata: 0
+month_name tidak cocok dengan kandidat tanggal DMY atau MDY: 17
+day_name tidak cocok dengan kandidat tanggal DMY atau MDY: 12
 
-Baris identik duplikat     : 54
-Transaction_id dobel       : 80
+KONSISTENSI RELASI
+customer_id -> customer_name: 10 kunci 1:1; 5 kunci berubah; 15 kunci unik; 22 nilai atribut kosong.
+  Contoh konflik: {'C1002': ['C.V Karya Bumi Nusantara', 'CV Karya Bumi Nusantara', 'cv karya bumi nusantara'], 'C1004': ['P.T Borneo Charcoal Industry', 'PT Borneo Charcoal Industry'], 'C1009': ['PT NIKEL SULTRA MINING', 'PT Nikel Sultra Mining'], 'C1010': ['C.V Rempah Nusantara', 'CV Rempah Nusantara'], 'C1015': ['PT Global Trading Company', 'pt global trading company']}
+product_id -> product_name: 22 kunci 1:1; 0 kunci berubah; 22 kunci unik; 10 nilai atribut kosong.
+product_id -> category: 0 kunci 1:1; 22 kunci berubah; 22 kunci unik; 3 nilai atribut kosong.
+  Contoh konflik: {'P001': ['CHARCOAL', 'Charcoal', 'arang', 'charcoal'], 'P002': ['Arang', 'CHARCOAL', 'Charcoal', 'arang', 'charcoal'], 'P003': ['Arang', 'CHARCOAL', 'Charcoal', 'arang', 'charcoal'], 'P004': ['Kelapa Sawit', 'SAWIT', 'Sawit', 'kelapa sawit', 'sawit'], 'P005': ['Kelapa Sawit', 'SAWIT', 'Sawit', 'kelapa sawit', 'sawit'], 'P006': ['Kelapa Sawit', 'SAWIT', 'Sawit', 'kelapa sawit'], 'P007': ['KARET', 'Karet', 'karet', 'rubber'], 'P008': ['KARET', 'Karet', 'Rubber', 'karet', 'rubber'], 'P009': ['KARET', 'Karet', 'Rubber', 'karet'], 'P010': ['Coffee', 'KOPI', 'Kopi'], 'P011': ['Coffee', 'KOPI', 'Kopi', 'kopi'], 'P012': ['KAYU', 'Kayu', 'Wood', 'kayu']}
+vessel_id -> vessel_name: 12 kunci 1:1; 0 kunci berubah; 12 kunci unik; 0 nilai atribut kosong.
+origin_port -> origin_city: 28 kunci 1:1; 0 kunci berubah; 28 kunci unik; 0 nilai atribut kosong.
+destination_port -> destination_country: 12 kunci 1:1; 0 kunci berubah; 12 kunci unik; 0 nilai atribut kosong.
+customer_id -> membership_status: 0 kunci 1:1; 15 kunci berubah; 15 kunci unik; 36 nilai atribut kosong.
+  Contoh konflik: {'C1001': ['Gold', 'Platinum', 'Silver', 'gold', 'platinum', 'regular', 'silver'], 'C1002': ['Gold', 'Platinum', 'Regular', 'Silver', 'gold', 'platinum', 'silver'], 'C1003': ['Gold', 'Platinum', 'Regular', 'Silver', 'gold', 'platinum', 'regular', 'silver'], 'C1004': ['Platinum', 'Regular', 'Silver', 'gold', 'platinum', 'regular', 'silver'], 'C1005': ['Regular', 'Silver', 'gold', 'platinum', 'silver'], 'C1006': ['Gold', 'Platinum', 'Regular', 'Silver', 'gold', 'platinum', 'regular', 'silver'], 'C1007': ['Platinum', 'Regular', 'Silver', 'gold', 'platinum', 'regular', 'silver'], 'C1008': ['Gold', 'Platinum', 'Regular', 'Silver', 'platinum', 'regular', 'silver'], 'C1009': ['Gold', 'Platinum', 'Regular', 'Silver', 'gold', 'platinum', 'regular', 'silver'], 'C1010': ['Gold', 'Platinum', 'Regular', 'Silver', 'gold', 'platinum', 'regular', 'silver'], 'C1011': ['Gold', 'Platinum', 'Regular', 'Silver', 'gold', 'platinum', 'regular', 'silver'], 'C1012': ['Gold', 'Platinum', 'Silver', 'gold', 'platinum', 'regular', 'silver']}
+customer_id -> customer_type: 0 kunci 1:1; 15 kunci berubah; 15 kunci unik; 0 nilai atribut kosong.
+  Contoh konflik: {'C1001': ['Buyer', 'EKSPORTIR', 'Eksportir', 'Exporter', 'Importer', 'buyer', 'eksportir'], 'C1002': ['Buyer', 'EKSPORTIR', 'Exporter', 'Importer', 'buyer', 'eksportir'], 'C1003': ['Buyer', 'EKSPORTIR', 'Eksportir', 'Exporter', 'Importer', 'buyer', 'eksportir'], 'C1004': ['Buyer', 'EKSPORTIR', 'Exporter', 'Importer', 'buyer', 'eksportir'], 'C1005': ['Buyer', 'EKSPORTIR', 'Eksportir', 'Exporter', 'Importer', 'buyer', 'eksportir'], 'C1006': ['Buyer', 'EKSPORTIR', 'Eksportir', 'Exporter', 'Importer', 'buyer', 'eksportir'], 'C1007': ['Buyer', 'EKSPORTIR', 'Eksportir', 'Exporter', 'Importer', 'buyer', 'eksportir'], 'C1008': ['Buyer', 'EKSPORTIR', 'Eksportir', 'Importer', 'buyer', 'eksportir'], 'C1009': ['Buyer', 'EKSPORTIR', 'Eksportir', 'Exporter', 'Importer', 'buyer', 'eksportir'], 'C1010': ['Buyer', 'EKSPORTIR', 'Eksportir', 'Exporter', 'Importer', 'buyer', 'eksportir'], 'C1011': ['Buyer', 'EKSPORTIR', 'Eksportir', 'Exporter', 'Importer', 'buyer', 'eksportir'], 'C1012': ['Buyer', 'EKSPORTIR', 'Eksportir', 'Exporter', 'Importer', 'buyer', 'eksportir']}
 
-======================================================================
-  TRANSACTION ID
-======================================================================
+DISTRIBUSI HARGA PER UNIT
+unit='KG': n=34, harga={'count': 32.0, 'mean': 22293.16, 'std': 15380.62, 'min': 5157.0, '25%': 12166.0, '50%': 16208.0, '75%': 31870.25, 'max': 57462.0}
+unit='Kg': n=36, harga={'count': 36.0, 'mean': 25565.72, 'std': 18081.16, 'min': 5223.0, '25%': 10235.0, '50%': 16855.0, '75%': 42641.25, 'max': 56314.0}
+unit='MT': n=34, harga={'count': 31.0, 'mean': 30702.06, 'std': 17622.73, 'min': 5749.0, '25%': 14621.0, '50%': 30126.0, '75%': 47710.5, 'max': 59137.0}
+unit='TON': n=45, harga={'count': 41.0, 'mean': 28019.9, 'std': 16225.21, 'min': 5227.0, '25%': 13857.0, '50%': 23190.0, '75%': 41768.0, 'max': 58929.0}
+unit='Ton': n=45, harga={'count': 43.0, 'mean': 26357.09, 'std': 17402.75, 'min': 5817.0, '25%': 11281.0, '50%': 19393.0, '75%': 44862.0, 'max': 59741.0}
+unit='kg': n=39, harga={'count': 37.0, 'mean': 29550.68, 'std': 16668.97, 'min': 7735.0, '25%': 15021.0, '50%': 25927.0, '75%': 43373.0, 'max': 59809.0}
+unit='mt': n=31, harga={'count': 29.0, 'mean': 25109.72, 'std': 16110.72, 'min': 6489.0, '25%': 10728.0, '50%': 18749.0, '75%': 40786.0, 'max': 57174.0}
+unit='ton': n=42, harga={'count': 42.0, 'mean': 26899.55, 'std': 14682.99, 'min': 6702.0, '25%': 14666.0, '50%': 23283.0, '75%': 37677.0, 'max': 58715.0}
 
-Total tidak-null           : 4,880
-Unik                       : 4,800
-Dobel (total - unik)       : 80
-Missing transaction_id     : 0
+DISTRIBUSI HARGA PER PRODUK (10 produk dengan sampel terbanyak)
+                                       count    min   median    max
+product_id product_name
+P005       RBD Palm Olein                 20   5939  23693.5  58929
+P009       RSS Karet Lembaran             17   6875  16072.0  59809
+P022       Tekstil Garmen                 17   9059  22028.0  54592
+P017       Biji Kakao                     16   5749  31892.0  57776
+P011       Kopi Arabika                   16   6122  27195.0  53340
+P002       Arang Batok Kelapa             15   5351  11800.0  50405
+P007       Karet Remah (Crumb Rubber)     15  10903  15941.0  55426
+P013       Kayu Gergajian                 15   5227  25648.0  55069
+P008       Lateks Pekat                   14   6489  15353.0  55901
+P016       Batubara Thermal               14   7644  22986.5  58715
 
-======================================================================
-  KOLOM TANGGAL
-======================================================================
-
-Dapat di-parse             : 4,880
-Tidak dapat di-parse       : 0
-Tanggal masa depan (>2024) : 48
-Tanggal terlalu lama(<2020): 0
-Format DD/MM/YYYY    : 2,432
-Format YYYY-MM-DD    : 1,730
-Format DD-Mon-YYYY   : 718
-
-======================================================================
-  NUMERIK — HARGA_SATUAN
-======================================================================
-
-Dapat di-parse             : 4,880
-Tidak dapat di-parse       : 0
-<= 0                       : 24
-Outlier > 10 juta          : 14
-  min   :          -1,000
-  25%   :         144,000
-  50%   :         209,000
-  75%   :         334,000
-  max   :     969,042,133
-  mean  :       1,507,075
-
-======================================================================
-  NUMERIK — TOTAL_HARGA
-======================================================================
-
-Dapat di-parse             : 4,880
-Tidak dapat di-parse       : 0
-<= 0                       : 1
-Outlier > 10 juta          : 0
-  min   :        -682,623
-  25%   :         327,000
-  50%   :         596,000
-  75%   :       1,035,000
-  max   :       4,475,000
-  mean  :         793,561
-
-======================================================================
-  NUMERIK — QTY
-======================================================================
-
-Dapat di-parse             : 4,880
-Tidak dapat di-parse       : 0
-<= 0                       : 49
-  min   :           -3.00
-  25%   :            2.00
-  50%   :            3.00
-  75%   :            4.00
-  max   :            5.00
-  mean  :            2.97
-
-======================================================================
-  VALIDASI TOTAL HARGA (total != qty x harga_satuan)
-======================================================================
-
-Baris mismatch             : 207
-
-======================================================================
-  KOLOM KATEGORI — DISTRIBUSI NILAI
-======================================================================
-
-  Aksesori                         817
-  Atasan Pria                      809
-  Alas Kaki                        634
-  Bawahan Pria                     569
-  Bawahan Wanita                   441
-  Tas                              432
-  Outerwear                        413
-  Atasan Wanita                    383
-  (missing)                        147
-  aksesoris                         18
-  Accessori                         17
-  bawahan wanita                    15
-  Alas kaki                         13
-  aksesori                          13
-  atasan Wanita                     12
-  bawahan pria                      11
-  Atasaan Pria                      11
-  Atasan  Pria                      11
-  Bawahan pria                      11
-  Atasan pria                       10
-  Alaskaki                           9
-  Atasan wanita                      9
-  Bawahan wanita                     9
-  tas                                8
-  atasan pria                        8
-  Bawhan Pria                        8
-  Atassan Wanita                     7
-  alas kaki                          7
-  OUTERWEAR                          6
-  Outer wear                         6
-  Taas                               5
-  TAS                                4
-  Outer Wear                         4
-  outerwear                          3
-
-======================================================================
-  KOLOM KOTA — DISTRIBUSI NILAI
-======================================================================
-
-  Tangerang Selatan              1,532
-  Jakarta Pusat                    527
-  Bogor                            520
-  Bekasi                           512
-  Depok                            510
-  Jakarta Selatan                  494
-  Jakarta Barat                    467
-  (missing)                        146
-  TangSel                           24
-  bogor                             17
-  tangerang selatan                 16
-  bekasi                            15
-  Bkasi                             14
-  depok                             13
-  DEPOK                             11
-  jakarta barat                     11
-  Tanggerang Selatan                10
-  BOGOR                              9
-  Tangerang  Selatan                 8
-  Jaksel                             8
-  Jakbar                             7
-  Jakarta  Selatan                   5
-  jakarta selatan                    4
-
-======================================================================
-  KOLOM METODE BAYAR — DISTRIBUSI NILAI
-======================================================================
-
-  COD                       1,006
-  E-Wallet                    947
-  Tunai                       943
-  Transfer Bank               927
-  Kartu Kredit                912
-  (missing)                   145
-
-======================================================================
-  KOLOM SALURAN — DISTRIBUSI NILAI
-======================================================================
-
-  Online                    1,641
-  Offline                   1,624
-  Marketplace               1,615
+Harga tidak memiliki kolom mata uang atau total nilai independen; nominal mata uang dan basis harga tidak dapat dibuktikan hanya dari kolom sumber.

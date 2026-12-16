@@ -1,49 +1,7 @@
-================================================================
-  DASHBOARD VERIFICATION LOG — Toko Maju
-  Dijalankan: 2026-12-07
-================================================================
-
---- BASELINE: query langsung ke fact_penjualan ---
-  SUM(total_harga)   : 3,366,404,000
-  COUNT(*)           : 4,260
-  ROUND(AVG(...))    : 790,236
-  SUM(qty)           : 12,865
-
---- VIEW vw_kpi_total ---
-  total_revenue      : 3,366,404,000   COCOK ✓
-  total_transaksi    : 4,260            COCOK ✓
-  aov                : 790,236         COCOK ✓
-  total_qty          : 12,865          COCOK ✓
-
---- KPI DASHBOARD (dari body text Playwright, tanpa filter) ---
-  Total Revenue  : Rp 3.37 M           (= 3,366,404,000 / 1e6 = 3.37 M) ✓
-  AOV            : Rp 790.236          COCOK ✓
-  Semua errors   : NONE               ✓
-
---- VIEW LAIN (spot-check) ---
-  vw_revenue_kategori: 8 baris, Alas Kaki teratas (846,919,000) ✓
-  vw_revenue_saluran : 3 baris (Marketplace, Offline, Online) ✓
-  vw_top_produk      : Sepatu Pantofel rank 1 (383,636,000) ✓
-  vw_insight_data    : top_kategori=Alas Kaki, yoy_pct=-3.5 ✓
-
---- SCREENSHOT (Playwright + Google Chrome headless) ---
-  D1_dashboard_full.png        220 KB  ✓
-  D2_kpi_cards.png              53 KB  ✓
-  D3_tren_bulanan.png          220 KB  ✓
-  D4_bar_kategori.png          220 KB  ✓
-  D5_distribusi.png            220 KB  ✓
-  D6_tabel_produk.png          220 KB  ✓
-  D7_insight_bisnis.png        220 KB  ✓
-  D8_model_data.png            308 KB  ✓
-  D9_koneksi.png               226 KB  ✓
-  D10_slicer_tahun_aktif.png   220 KB  ✓
-  Total: 10 file, 2.1 MB
-  "No data" atau error di screenshot: TIDAK ADA ✓
-
---- IDEMPOTENT TEST (jalankan ulang 07_dashboard_views.sql) ---
-  Semua CREATE OR REPLACE VIEW sukses, tidak ada error ✓
-
---- KESIMPULAN ---
-  Semua angka KPI di dashboard cocok dengan SUM/COUNT langsung
-  dari fact_penjualan. Tidak ada angka yang dikarang (hardcode).
-================================================================
+DASHBOARD KPI RECONCILIATION
+All monetary measures are source nominal units; currency is unspecified.
+clean_data: {'shipments': 271.0, 'qty_ton': 283394.13, 'total_nilai': 11869664776.0, 'ontime_rate_pct': 29.41, 'avg_delay_days': 8.6}
+fact_shipment: {'shipments': 271.0, 'qty_ton': 283394.13, 'total_nilai': 11869664776.0, 'ontime_rate_pct': 29.41, 'avg_delay_days': 8.6}
+vw_kpi_total: {'shipments': 271.0, 'qty_ton': 283394.13, 'total_nilai': 11869664776.0, 'ontime_rate_pct': 29.41, 'avg_delay_days': 8.6}
+checks: {'fact_shipment_shipment_count': True, 'fact_shipment_qty_ton': True, 'fact_shipment_total_nilai': True, 'fact_shipment_ontime_rate_pct': True, 'fact_shipment_avg_delay_days': True, 'dashboard_view_shipment_count': True, 'dashboard_view_qty_ton': True, 'dashboard_view_total_nilai': True, 'dashboard_view_ontime_rate_pct': True, 'dashboard_view_avg_delay_days': True}
+all_passed: True

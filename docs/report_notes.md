@@ -1,303 +1,100 @@
-# Bahan Narasi Laporan — Toko Maju Data Warehouse (SIF307)
+# Bahan Narasi Laporan SIF307 — Data Warehouse MSC
 
-Semua angka di dokumen ini diambil dari hasil run yang sudah diverifikasi.
-Belum ada angka dari Power BI (dikerjakan manual).
+**Penulis:** Muhammad Raihan Akbar, NIM 2025081051, Sistem Informasi UPJ, kelas SIF-A/B
 
----
+**Mata kuliah:** SIF307 Data Warehouse
+**Dosen:** Dr. Cahyono Budy Santoso
 
-## BAB I — Pendahuluan (bobot 5%)
+## BAB I — Pendahuluan (5%)
 
 ### 1.1 Latar Belakang
 
-Toko Maju adalah usaha retail fashion yang beroperasi di Tangerang Selatan dengan jangkauan pelanggan di wilayah Jabodetabek. Penjualan dilakukan melalui tiga saluran: toko fisik (Offline), toko online mandiri (Online), dan marketplace pihak ketiga (Marketplace).
+Pengiriman ekspor-impor melalui kapal dan pelabuhan melibatkan volume, jadwal keberangkatan, estimasi kedatangan, realisasi docking, kapal, produk, serta tujuan lintas negara. CSV MSC yang dianalisis mencakup semester pertama 2026, tetapi format tanggal, satuan, kategori, nama pelabuhan, dan beberapa measure belum konsisten. Data warehouse diperlukan agar perbandingan volume, tujuan, produk, dan ketepatan waktu dapat dilakukan dengan aturan yang terdokumentasi.
 
-Data transaksi selama dua tahun (2023–2024) tersimpan dalam format CSV yang belum terstruktur. Kolom-kolom memiliki masalah konsistensi: format tanggal tidak seragam, penulisan kategori dan kota bervariasi (kapitalisasi, typo, singkatan), nilai numerik tersimpan sebagai teks rupiah, dan terdapat baris duplikat serta data invalid.
+### 1.2 Rumusan Masalah dan Tujuan
 
-Tanpa pengolahan yang sistematis, data tersebut tidak dapat digunakan untuk pengambilan keputusan berbasis angka. Proyek ini membangun data warehouse berskala kecil yang memungkinkan analisis tren penjualan, perbandingan kategori produk, dan evaluasi saluran distribusi.
+Proyek ini menjawab bagaimana data mentah dibersihkan secara dapat diulang, bagaimana grain shipment dan star schema dibentuk, negara/kategori mana yang menerima volume terbesar, serta bagaimana keterlambatan bervariasi menurut kapal dan rute. Hasilnya berupa pipeline Python ke `clean_data`, warehouse PostgreSQL yang dibentuk murni dengan SQL, VIEW untuk dashboard, dan bukti validasi.
 
-### 1.2 Rumusan Masalah
+### 1.3 Batasan
 
-1. Bagaimana membersihkan dan memvalidasi data transaksi yang kotor secara otomatis dan reproducible?
-2. Bagaimana merancang skema star schema yang sesuai untuk data penjualan retail?
-3. Produk dan kategori apa yang menghasilkan revenue tertinggi?
-4. Bagaimana tren revenue Toko Maju sepanjang 2023–2024?
-5. Saluran penjualan mana yang paling berkontribusi terhadap total revenue?
+Sumber hanya memuat satu semester dan tidak memiliki mata uang, definisi harga, atau kamus bisnis yang otoritatif. Nilai `total_nilai` karena itu merupakan hasil aritmetika nominal, bukan pendapatan dalam IDR/USD. Tidak ada fakta historis untuk mengukur perubahan status customer sebagai SCD.
 
-### 1.3 Tujuan
+## BAB II — Raw Data (10%)
 
-- Membangun pipeline ETL otomatis dari CSV kotor ke tabel bersih di PostgreSQL.
-- Merancang dan mengisi star schema (1 fakta, 4 dimensi) menggunakan SQL murni.
-- Menghasilkan query analitik yang menjawab pertanyaan bisnis di atas.
-- Menyediakan spesifikasi dashboard Power BI yang siap diimplementasikan.
+### 2.1 Profil Sumber
 
-### 1.4 Batasan
+File `data_kotor_ekspor_impor_msc.csv` berisi 306 baris dan 28 kolom, line ending CRLF. Profil lengkap tersimpan di `logs/raw_profile.txt`. Nilai kosong dihitung setelah trim untuk string kosong/spasi, `-`, `N/A`, `NA`, `nan`, `null`, dan `none`, tanpa membedakan kapitalisasi.
 
-- Data bersifat sintetis (di-generate dengan seed tetap = 42) untuk keperluan akademik.
-- Power BI dikerjakan secara manual di luar pipeline otomatis.
-- Tidak ada SCD (Slowly Changing Dimension) karena sumber tidak menyediakan riwayat perubahan atribut.
+Temuan missing: `customer_name` 22; `product_id` dan `product_name` masing-masing 10; `packaging` 24; `unit_price` 15; `docking_date` 16; `status` 23; `membership_status` 36; `category` 3. Kolom lain tidak missing setelah normalisasi token.
 
----
+Terdapat 6 baris duplikat identik dan 300 `shipment_id` unik; tidak ditemukan ID kosong. Setelah duplikat identik dikeluarkan, tidak ada duplikat ID non-identik. `qty <= 0` berjumlah 14 (6 nol dan 8 negatif; minimum -4.764), dan 3 nilai qty berada di luar pagar IQR 1,5x. `unit_price <= 0` tidak ditemukan; 15 harga kosong/tidak dapat direkonstruksi. Harga tidak menunjukkan outlier IQR pada sampel yang terisi.
 
-## BAB II — Tinjauan Pustaka (opsional, tidak termasuk rubrik utama)
+### 2.2 Format dan Relasi
 
-Referensi singkat yang bisa disebutkan:
-- Kimball, R. & Ross, M. (2013). *The Data Warehouse Toolkit*, 3rd ed. — definisi star schema, grain, dimensi, dan fakta.
-- PostgreSQL 16 Documentation — window functions, CTE, generate_series.
-- Microsoft Power BI Documentation — DAX time intelligence functions (TOTALYTD, DATEADD, SAMEPERIODLASTYEAR).
+Empat kolom tanggal menggunakan ISO, timestamp ISO, slash, hyphen, dan nama bulan Indonesia. Untuk tiga milestone, audit kandidat tanggal menemukan 221 baris dengan tepat satu urutan valid, 37 masih memiliki lebih dari satu interpretasi valid, 32 tidak mempunyai interpretasi yang memenuhi `ETD <= ETA <= docking_date`, dan 16 tidak lengkap/tidak valid diparse. Untuk `shipment_date`, petunjuk day/month memilih kandidat dengan skor kecocokan tertinggi pada 24 tanggal ambigu; tidak ada tanggal shipment ambigu yang tersisa setelah skor tersebut.
 
----
+`product_id -> product_name` stabil pada 22 ID yang terisi; label kategori memiliki variasi bahasa/kapitalisasi yang dinormalisasi. `vessel_id -> vessel_name` stabil pada 12 ID. Variasi raw `origin_port -> origin_city` konsisten pada pasangan yang terisi dan menghasilkan 9 pelabuhan kanonik; `destination_port -> destination_country` stabil pada 12 port. `customer_id -> customer_name` stabil pada 10 ID dan memiliki variasi ejaan/kapitalisasi pada 5 ID. `customer_type` dan `membership_status` berubah per baris untuk seluruh 15 customer ID; keduanya tidak diperlakukan sebagai atribut stabil customer.
 
-## BAB III — Desain Data Warehouse (bobot 10%)
+### 2.3 Harga dan Satuan
 
-### 3.1 Pemilihan Skema
+Delapan ejaan unit dikelompokkan menjadi `ton` (termasuk MT) dan `kg`; kilogram dikonversi dengan membagi qty dengan 1000. Distribusi unit_price per unit dan per produk tumpang tindih lebar, dengan observasi per produk-periode yang tidak cukup stabil untuk rekonstruksi harga kosong. Tidak ada kolom mata uang atau dasar harga. Asumsi kerja yang dipakai adalah `unit_price` untuk satu unit sebagaimana tercatat pada baris; `total_nilai = qty_asli × unit_price`. Mata uang tetap tidak diketahui dan asumsi ini harus dikonfirmasi ke pemilik data.
 
-Star schema dipilih karena:
-- Query analitik sederhana dan performa tinggi (satu JOIN dari fakta ke tiap dimensi).
-- Mudah dipahami oleh pengguna bisnis.
-- Kompatibel langsung dengan Power BI tanpa transformasi tambahan.
+## BAB III — ETL Python (25%)
 
-Snowflake schema tidak dipilih karena tidak ada atribut dimensi yang memerlukan normalisasi lebih lanjut (misalnya, tidak ada hierarki produk yang complex).
+### 3.1 Alur dan Vektorisasi
 
-### 3.2 Penentuan Grain
+`src/etl.py` memisahkan `extract`, `transform`, `validate`, dan `load`. CSV dibaca sebagai string; missing token dibersihkan dengan `.str`; tanggal diparse per pola dengan mask regex dan `pd.to_datetime`; normalisasi teks memakai `.str.normalize('NFKD')`, casefold/lower, strip dan regex; ukuran numerik memakai `pd.to_numeric`; kategori berulang memakai `category`; lookup/imputasi menggunakan `map`, `groupby().transform()`, boolean mask dan NumPy. Fuzzy matching tersisa memakai `rapidfuzz.process.cdist`, ambang 90 untuk kategori dan 92 untuk port. Scalar loop hanya dipakai di skrip benchmark, bukan ETL.
 
-**Grain fact_penjualan**: satu baris = satu item produk dalam satu transaksi pada satu tanggal.
+Kandidat tanggal ambigu dibandingkan terhadap `day_name` dan `month_name`; kandidat dengan jumlah petunjuk yang cocok lebih banyak dipilih. Tanggal milestone ambigu diperiksa terhadap urutan pelayaran. Hasil unresolved dicatat, bukan disamarkan. Run terakhir menemukan 77 baris ambigu milestone yang memperoleh urutan unik, 36 tetap punya beberapa urutan valid, 32 tidak punya urutan valid, dan 16 tidak lengkap (baris docking kosong dipertahankan). Di bawah interpretasi terpilih terdapat 5 `ETA < ETD` dan 34 `docking_date < ETA`. Nilai delay negatif dipertahankan sesuai definisi, sedangkan baris tanpa docking memiliki delay/on-time NULL.
 
-Implikasi grain ini:
-- Jika satu struk memuat 3 produk berbeda, terdapat 3 baris di fact.
-- `transaction_id` disimpan sebagai degenerate dimension (kolom di fact, bukan tabel tersendiri).
-- Tidak ada agregasi pre-komputed di level fact; semua agregasi dilakukan saat query.
+Unit asli dan qty asli disimpan. Nama kapal mempertahankan kapitalisasi MSC; port asal dikanonisasi menjadi 9 nama. Kalender shipment diturunkan kembali; pada 271 baris clean, ketidakcocokan dengan metadata sumber adalah 16 `day_name`, 18 `month_name`, 0 `quarter`, dan 0 `year`.
 
-### 3.3 Dimensi
+### 3.2 Penanganan dan Hasil
 
-| Dimensi | Grain | Baris | Alasan |
-|---|---|---|---|
-| dim_tanggal | Satu hari | 731 | Mendukung analisis temporal: bulan, kuartal, tahun, weekend vs weekday |
-| dim_produk | Produk unik | 22 | Mendukung filter dan group by kategori/produk |
-| dim_pelanggan | Nama + kota | 4.125 | Mendukung analisis geografis dan segmentasi pelanggan |
-| dim_saluran | Saluran + metode bayar | 15 | Mendukung analisis channel mix dan payment preference |
+Enam duplikat identik dibuang. Empat belas qty nol/negatif dan 15 unit_price kosong/tidak terpulihkan ditolak; harga tidak diimputasi karena pola yang dapat dipertanggungjawabkan tidak didukung data. Nama/atribut deskriptif yang hilang diisi dari lookup ID hanya saat kuncinya tersedia, selain itu `Tidak Diketahui`. Baris reject dicatat di `logs/rejected_rows.csv` dengan alasan.
 
-### 3.4 Keputusan Desain
+Run terakhir: 306 raw = 271 clean + 29 reject + 6 duplikat identik. Total penghapusan termasuk duplikat 11,44%, sehingga warning ambang 5% muncul. Clean berisi 271 shipment, `SUM(qty_ton) = 283.394,130`, dan `SUM(total_nilai) = 11.869.664.776` satuan nominal sumber. Tidak ada measure invalid atau kolom wajib kosong di database.
 
-- **dim_tanggal dibuat dari `generate_series`**, bukan dari data transaksi, agar kalender lengkap dan tidak ada gap.
-- **Surrogate key pada semua dimensi** (SERIAL) agar independen dari perubahan business key.
-- **dim_tanggal menggunakan integer YYYYMMDD** sebagai PK (bukan SERIAL) untuk kemudahan debugging dan join tanpa lookup tambahan.
-- **Pelanggan anonim** (nama_pelanggan NULL setelah cleansing) dipetakan ke satu baris di dim_pelanggan: `("Tidak Diketahui", kota)`.
+### 3.3 Benchmark
 
----
+`src/benchmark_vectorization.py` membandingkan median tiga run pada 30.600 baris (CSV direplikasi 100 kali):
 
-## BAB IV — Raw Data & ETL (bobot 10% raw data + 25% ETL = 35%)
+| Transformasi | Vectorized | Scalar loop | Hasil |
+|---|---:|---:|---:|
+| Parse tanggal multi-format | 0,412076 dtk | 0,529097 dtk | 1,28× lebih cepat |
+| Standardisasi teks NFKD | 0,122828 dtk | 0,038604 dtk | vectorized 0,31×; overhead `.str` lebih tinggi pada uji ini |
+| Imputasi nama per customer | 0,030011 dtk | 0,065995 dtk | 2,20× lebih cepat |
 
-### 4.1 Deskripsi Data Mentah
+Benchmark bukan klaim bahwa setiap operasi `.str` selalu lebih cepat; ia mencatat hasil terukur dan implementasi ETL tetap mengikuti kontrak vectorized.
 
-File: `data/raw/transaksi_raw.csv`  
-Baris: 4.880 | Kolom: 11
+## BAB IV — Desain Data Warehouse (10%)
 
-Kolom: `transaction_id`, `tanggal`, `nama_produk`, `kategori`, `harga_satuan`, `qty`, `total_harga`, `nama_pelanggan`, `kota`, `metode_bayar`, `saluran`
+### 4.1 Grain dan Model
 
-**Masalah data yang ditemukan** (dari `logs/raw_profile.txt`):
+Grain `fact_shipment` adalah satu baris per `shipment_id` setelah deduplikasi. Business key shipment disimpan sebagai degenerate dimension. Measure meliputi qty asli, volume ton, unit_price, total_nilai, lead time, delay, dan on-time. Desain konseptual dan relasi ada di `docs/star_schema.mmd`.
 
-| Masalah | Jumlah |
-|---|---|
-| Baris identik duplikat | 54 |
-| Transaction ID dobel | 80 (net 54 dibuang setelah dedup baris) |
-| Missing: kategori | 147 (3,0%) |
-| Missing: nama_pelanggan | 148 (3,0%) |
-| Missing: kota | 146 (3,0%) |
-| Missing: metode_bayar | 145 (3,0%) |
-| Tanggal masa depan (>2024) | 48 |
-| Harga satuan ≤ 0 | 24 |
-| Qty ≤ 0 | 49 |
-| Outlier harga > Rp 10 juta | 14 |
-| Total harga mismatch | 207 |
-| Format tanggal campur | DD/MM/YYYY: 2.432 | YYYY-MM-DD: 1.730 | DD-Mon-YYYY: 718 |
-| Harga format teks rupiah | ~40% dari kolom harga |
+`dim_date` dipakai untuk shipment date, ETD, ETA, dan docking date. Dimensi lain dipisah karena menggambarkan entitas berbeda: customer, product, vessel/shipping line, origin port, destination port, status, dan packaging. Tipe customer dan membership tetap berada di fakta karena berubah per customer ID.
 
-### 4.2 Proses ETL
+### 4.2 Implementasi Fisik
 
-Implementasi: `src/etl.py`
+Jumlah tabel pada run terakhir: `dim_date` 366 termasuk sentinel (365 hari kalender 2026), `dim_customer` 16, `dim_product` 23, `dim_vessel` 13, `dim_origin_port` 10, `dim_destination_port` 13, `dim_status` 5, `dim_packaging` 6, dan `fact_shipment` 271. Semua dimensi/fakta dibentuk dengan SQL; surrogate key, PK, FK, UNIQUE, CHECK, dan indeks dibuat di `sql/02_dimensions.sql`–`04_constraints.sql`. Nama bulan/hari menggunakan CASE eksplisit Bahasa Indonesia, tidak bergantung locale.
 
-**Langkah-langkah cleansing** (dari `logs/etl_report.txt`):
+## BAB V — SQL Warehouse dan Analisis (25%)
 
-| # | Langkah | Sebelum | Sesudah | Dihapus |
-|---|---|---|---|---|
-| 1 | Hapus duplikat baris identik | 4.880 | 4.826 | 54 |
-| 2 | Hapus transaction_id dobel (keep first) | 4.826 | 4.800 | 26 |
-| 3 | Hapus transaction_id NULL | 4.800 | 4.800 | 0 |
-| 4 | Validasi tanggal (parse + rentang) | 4.800 | 4.752 | 48 |
-| 5 | Validasi numerik (harga, qty, outlier) | 4.752 | 4.667 | 85 |
-| 6 | Perbaiki total_harga mismatch | 108 mismatch | 0 mismatch | — |
-| 7 | Normalisasi & drop kategori/kota tidak dikenali | 4.667 | 4.392 | 275 |
-| 8 | Hapus metode_bayar NULL | 4.392 | 4.260 | 132 |
-| — | Isi nama_pelanggan NULL → "Tidak Diketahui" | 136 diisi | — | — |
+Urutan: `01_clean_data_ddl.sql` membuat staging eksplisit; Python COPY memuatnya; `02_dimensions.sql`, `03_fact.sql`, dan `04_constraints.sql` membangun warehouse; `05_validation.sql` memvalidasi; `06_analysis_queries.sql` menjalankan 10 analisis; `07_dashboard_views.sql` menyediakan antarmuka read-only.
 
-**Total dibuang**: 620 baris (12,7%)  
-**Total dimuat ke clean_data**: 4.260 baris
+Validasi terakhir: clean/fact 271/271; duplikat shipment 0; orphan FK 0; FK NULL 0; measure invalid 0; total nominal clean/fact 11.869.664.776/11.869.664.776; volume clean/fact 283.394,130/283.394,130 ton. Rentang kalender dimensi 2026-01-01–2026-12-31. Detail tersedia di `logs/sql_warehouse.log`.
 
-### 4.3 Verifikasi ETL
+Sepuluh query mencakup tren bulanan, kontribusi negara, top produk, status, keterlambatan rute/kapal, MoM dengan LAG, ranking kategori, running total volume, dan top produk per negara. Contoh run: nilai nominal Juni turun 35,09% terhadap Mei; rute Tanjung Priok–Antwerp memiliki rata-rata delay 116,50 hari pada 2 shipment. Temuan rute perlu dibaca dengan kehati-hatian karena 32 milestone tidak mempunyai urutan tanggal yang valid di seluruh interpretasi kandidat.
 
-Query verifikasi dijalankan langsung di PostgreSQL setelah load:
+## BAB VI — Dashboard dan Analisis (20%)
 
-```
-total_baris : 4.260
-unique_tid  : 4.260  (tidak ada duplikat)
-tanggal_min : 2023-01-01
-tanggal_max : 2024-12-31
-mismatch    : 0      ✓
-invalid_num : 0      ✓
-```
+Dashboard Streamlit satu halaman membaca VIEW dengan SQL parametrik dan cache 10 menit. Lima slicer (bulan, negara tujuan, kategori, status, kapal) memfilter semua KPI, grafik, dan insight. Visual berbeda: line bulanan, bar negara, treemap produk/kategori, donut status, bar delay kapal, heatmap delay rute. KPI: nominal sumber, volume ton, jumlah shipment, on-time rate, dan rata-rata delay.
 
----
+KPI tanpa filter dicocokkan langsung antara clean, fakta, dan `vw_kpi_total`; semua enam perbandingan jumlah/volume/nilai lulus di `logs/dashboard_check.txt`. Run terakhir: on-time rate 29,41% dengan 255 shipment berdocking terukur; rata-rata delay 8,60 hari. Pengganti Power BI dipilih karena Power BI Desktop tidak tersedia di Linux Mint; penerimaan Streamlit perlu dikonfirmasi dosen. Spesifikasi cadangan dan pemetaan DAX ada di `powerbi/` dan `docs/dashboard_alt.md`.
 
-## BAB V — SQL Warehouse (bobot 25%)
+## BAB VII — Penutup (5%)
 
-### 5.1 DDL Dimensi dan Fakta
+Pipeline berhasil mengubah 306 baris raw menjadi 271 shipment clean dan membangun warehouse SQL dengan rekonsiliasi measure/FK yang lulus. Keterbatasan utama adalah 15 harga kosong yang tidak diimputasi, 14 qty tidak valid, mata uang/basis harga tidak tersedia, serta anomali/ambiguitas tanggal yang memengaruhi analisis delay. Pengembangan berikutnya memerlukan kamus harga dan mata uang dari sumber, konfirmasi definisi status/on-time, serta verifikasi kualitas milestone sebelum angka keterlambatan dipakai untuk keputusan operasional.
 
-File-file SQL bersifat idempotent (aman dijalankan ulang):
-- `sql/01_clean_data_ddl.sql` — definisi tabel clean_data
-- `sql/02_dimensions.sql` — 4 dimensi dengan INSERT dari clean_data
-- `sql/03_fact.sql` — fact_penjualan dengan JOIN lookup FK
-- `sql/04_constraints.sql` — FK, CHECK, index
-- `sql/05_validation.sql` — 9 query validasi
-
-### 5.2 Hasil Validasi (dari `logs/sql_warehouse.log`)
-
-| Validasi | Hasil |
-|---|---|
-| Row count fact = clean_data | 4.260 = 4.260 ✓ |
-| Orphan FK dim_tanggal | 0 ✓ |
-| Orphan FK dim_produk | 0 ✓ |
-| Orphan FK dim_pelanggan | 0 ✓ |
-| Orphan FK dim_saluran | 0 ✓ |
-| Mismatch total_harga di fact | 0 ✓ |
-| SUM total_harga fact = clean_data | Rp 3.366.404.000 = Rp 3.366.404.000 ✓ |
-| Duplikat transaction_id di fact | 0 ✓ |
-| tanggal_key tidak ada di dim_tanggal | 0 ✓ |
-
-### 5.3 Query Analitik
-
-File: `sql/06_analysis_queries.sql` | Output: `logs/sql_analysis.log`
-
-10 query mencakup semua teknik yang diminta:
-
-| Query | Teknik | Temuan Utama |
-|---|---|---|
-| Q1 | JOIN, GROUP BY, ORDER BY | Revenue tertinggi: Sep 2023 (Rp 179,6 jt) |
-| Q2 | JOIN, GROUP BY, ORDER BY | Kategori #1: Alas Kaki (Rp 846,9 jt) |
-| Q3 | JOIN, GROUP BY, LIMIT | Produk #1: Sepatu Pantofel (Rp 383,6 jt) |
-| Q4 | JOIN, GROUP BY, HAVING | Hanya Tangerang Selatan di atas rata-rata (Rp 1,14 M) |
-| Q5 | JOIN multi-dim, window % | Distribusi saluran ~33% tiap saluran per tahun |
-| Q6 | CTE + LAG | MoM growth tertinggi: Juli 2024 (+27,6%) |
-| Q7 | RANK PARTITION BY | Ranking produk per kategori |
-| Q8 | Running total SUM OVER | Running total YTD harian |
-| Q9 | CTE + RANK PARTITION | Metode terpopuler: Tunai di Marketplace, E-Wallet di Offline |
-| Q10 | CTE + HAVING | 11 produk dengan qty > rata-rata kategori |
-
----
-
-## BAB VI — Dashboard Visualisasi (bobot 20%)
-
-### 6.1 Alasan Penggunaan Tool Pengganti
-
-Power BI Desktop hanya tersedia untuk Windows. Pengembangan dilakukan di Linux Mint,
-sehingga digunakan **Streamlit + Plotly** sebagai dashboard web lokal yang terhubung langsung
-ke PostgreSQL warehouse yang sama.
-
-Spesifikasi Power BI tetap tersedia di `powerbi/dashboard_spec.md` dan `powerbi/measures.dax`
-untuk dikerjakan di mesin Windows jika dosen mewajibkan file `.pbix`.
-
-> Perlu konfirmasi dosen apakah tool pengganti ini diterima. Jika wajib .pbix, kerjakan
-> di Windows menggunakan `powerbi/measures.dax` (10 measure DAX sudah lengkap) dan
-> `powerbi/dashboard_spec.md` (layout, relasi, langkah koneksi sudah didokumentasikan).
-
-### 6.2 Arsitektur Koneksi
-
-```
-PostgreSQL :5433 → 10 SQL VIEW → SQLAlchemy → pandas (format only) → Plotly → Streamlit :8501
-```
-
-Semua agregasi dilakukan di SQL. Python hanya menerima hasil dan melakukan format angka
-serta construct chart. Query menggunakan bind params (`ANY(:param)`) — tidak ada f-string ke SQL.
-
-### 6.3 Pemetaan Measure SQL → DAX
-
-| Measure | SQL | DAX |
-|---|---|---|
-| Total Revenue | `SUM(fp.total_harga)` via `vw_kpi_total` | `SUM(fact_penjualan[total_harga])` |
-| Total Transaksi | `COUNT(*)` via `vw_kpi_total` | `COUNTROWS(fact_penjualan)` |
-| AOV | `ROUND(AVG(fp.total_harga),0)` | `DIVIDE([Total Revenue],[Total Transaksi],0)` |
-| Revenue MoM % | `LAG(revenue) OVER (ORDER BY tahun,bulan)` | `DATEADD(dim_tanggal[tanggal],-1,MONTH)` |
-| Revenue YoY % | `(rev_2024-rev_2023)/rev_2023*100` di `vw_insight_data` | `DIVIDE([Total Revenue]-[Revenue Tahun Lalu],[Revenue Tahun Lalu])` |
-| Revenue % Total | `SUM(...)*100/SUM(SUM(...)) OVER()` | `DIVIDE([Total Revenue],CALCULATE([Total Revenue],ALL(fact_penjualan)))` |
-
-Pemetaan lengkap tersedia di `docs/dashboard_alt.md`.
-
-### 6.4 Rancangan Visual Dashboard
-
-Dashboard satu halaman (`dashboard/app.py`), dijalankan dengan `streamlit run dashboard/app.py`:
-
-**Baris 1 — KPI Cards (4 card):**
-- Total Revenue: Rp 3,37 M | delta MoM +19,8% (Des 2024 vs Nov 2024)
-- Total Transaksi: 4.260 | delta MoM
-- AOV: Rp 790.236
-- Total Qty: 12.865
-
-**Baris 2 — Tren & Komposisi:**
-- Line/area chart: Revenue bulanan 2023 vs 2024 (sumbu x: bulan, dua baris per tahun)
-- Bar horizontal: Revenue per kategori (Alas Kaki Rp 846,9 jt teratas)
-
-**Baris 3 — Distribusi:**
-- Donut chart: Kontribusi saluran (~33% tiap saluran)
-- Bar horizontal: Revenue per kota (Tangerang Selatan dominan)
-- Heatmap: Jumlah transaksi per hari × bulan (Rabu–Jumat paling aktif)
-
-**Baris 4 — Detail:**
-- Tabel top-10 produk berdasarkan revenue
-
-**Sidebar — 4 slicer interaktif:** tahun, kategori, kota, saluran.
-Semua KPI dan grafik ikut ke-filter secara real-time.
-
-### 6.5 Insight Bisnis
-
-Tiga insight dihitung dari `vw_insight_data` (bukan hardcode):
-
-1. **Kategori Alas Kaki mendominasi portfolio** — Rp 846,9 jt (25,2% total); produk terlaris
-   Sepatu Pantofel Rp 383,6 jt. Rekomendasi: prioritaskan stok dan promosi kategori ini.
-
-2. **Tangerang Selatan menyumbang 33,8% revenue** — Rp 1.139.082.000 dari 7 kota.
-   Rekomendasi: ekspansi program loyalitas ke Bekasi, Depok, Bogor untuk diversifikasi.
-
-3. **Revenue 2024 turun 3,5% vs 2023** — 2023: Rp 1,713 M → 2024: Rp 1,653 M.
-   Puncak penjualan konsisten di September. Rekomendasi: perkuat kampanye promosi
-   menjelang September dan tinjau bulan-bulan lemah (Jun–Jul 2024).
-
-### 6.6 Screenshot Dashboard
-
-10 screenshot diambil otomatis via `scripts/capture_dashboard.py` (Playwright + Chrome headless),
-tersimpan di `docs/screenshots/D1_*.png` s.d. `D10_*.png`. Detail di `docs/screenshot_checklist.md` Bagian D.
-
-Verifikasi angka KPI tersimpan di `logs/dashboard_check.txt`:
-- Total Revenue dashboard = Rp 3.366.404.000 = `SUM(total_harga)` dari `fact_penjualan` ✓
-- Tidak ada "No data" atau error di seluruh screenshot ✓
-
----
-
-## BAB VII — Penutup (bobot 5%)
-
-### 7.1 Kesimpulan
-
-1. Pipeline ETL berhasil membersihkan 12,7% data kotor (620 dari 4.880 baris) secara otomatis dengan 8 langkah yang terdokumentasi dan reproducible.
-
-2. Star schema dengan 1 fakta dan 4 dimensi berhasil dibangun menggunakan SQL murni. Semua 9 validasi integritas lulus: orphan FK = 0, SUM measure cocok, duplikat = 0.
-
-3. Kategori **Alas Kaki** menghasilkan revenue tertinggi (Rp 846,9 juta, 25,2% dari total), diikuti **Tas** dan **Outerwear**. Produk terlaris adalah **Sepatu Pantofel** (Rp 383,6 juta).
-
-4. Total revenue 2024 (Rp 1,653 miliar) sedikit lebih rendah dari 2023 (Rp 1,713 miliar), dengan penurunan ~3,5%. Bulan September konsisten menjadi puncak penjualan di kedua tahun.
-
-5. Distribusi saluran (Online/Offline/Marketplace) hampir merata di angka ~33% tiap saluran per tahun, menunjukkan tidak ada dominasi satu saluran.
-
-### 7.2 Saran
-
-- Tambahkan dimensi wilayah yang lebih granular (kecamatan) untuk analisis geo yang lebih dalam.
-- Implementasikan SCD Type 2 pada dim_pelanggan jika atribut pelanggan (seperti kota) berubah seiring waktu.
-- Jadwalkan ETL secara periodik (cron/Airflow) untuk memperbarui warehouse saat data baru masuk.
-- Tambahkan monitoring pipeline dengan alerting jika row count atau SUM measure menyimpang dari threshold.
+Brief dosen menyebut Pentaho untuk extract dan cleansing SQL. Implementasi ini memakai Python vectorized sesuai spesifikasi teknis repo; Pentaho bersifat opsional dan perlu dikonfirmasi. Power BI Desktop digantikan Streamlit karena keterbatasan OS, dan hal ini juga perlu dikonfirmasi. Pekerjaan manual tersisa: konfirmasi kelas SIF-A/B, tinjau asumsi, cek screenshot, susun PDF, lalu unggah ke Google Drive dengan akses Anyone-with-link Viewer.

@@ -1,49 +1,25 @@
-=================================================================
-  ETL REPORT — Toko Maju Data Warehouse
-  Dijalankan: 2026-12-07 19:52:24
-=================================================================
+MSC EXPORT/IMPORT ETL REPORT
+Run: 2026-12-08T21:26:52
+Source rows=306; clean=271; rejected=29; identical_duplicates_removed=6
+Reconciliation: raw = clean + rejected + identical_duplicates: 306 = 271 + 29 + 6 -> True
+Dropped including duplicates: 11.44% WARNING: exceeds 5%
+Missing unit_price rows dropped; price imputed=0; currency and price basis remain unknown.
 
-LANGKAH CLEANSING
-----------------------------------------
-  Hapus duplikat baris identik
-    Sebelum=4,880  Sesudah=4,826  Dihapus=54
-    baris identik
-  Hapus transaction_id dobel
-    Sebelum=4,826  Sesudah=4,800  Dihapus=26
-    transaction_id dobel (keep first)
-  Hapus transaction_id NULL
-    Sebelum=4,800  Sesudah=4,800  Dihapus=0
-    transaction_id NULL
-  Validasi tanggal
-    Sebelum=4,800  Sesudah=4,752  Dihapus=48
-    tidak terparsing=0, di luar rentang=48
-  Validasi numerik (harga, qty)
-    Sebelum=4,752  Sesudah=4,667  Dihapus=85
-    tidak terparsing=0, harga<=0=24, qty<=0=48, outlier_harga=13
-  Perbaiki total_harga mismatch
-    Mismatch diperbaiki: 108  →  0
-    total_harga di-recalculate dari harga_satuan * qty
-  Normalisasi kategori & kota
-    Sebelum=4,667  Sesudah=4,392  Dihapus=275
-    drop kategori/kota tidak dikenali setelah mapping
-  Hapus metode_bayar NULL
-    Sebelum=4,392  Sesudah=4,260  Dihapus=132
-    drop metode_bayar NULL
+TRANSFORMATION STEPS
+Buang duplikat identik: before=306; affected=6; after=300; value_impact=304051670.00; seconds=0.007612;
+Buang shipment_id berulang: before=300; affected=0; after=300; value_impact=0.00; seconds=0.007305;
+Parse dan resolusi tanggal: before=300; affected=101; after=300; value_impact=0.00; seconds=0.164714; shipment_date via day/month=24; fallback ambiguity shipment=0; voyage sequence unique=77; voyage ambiguous=36; invalid order=32; incomplete=16
+Parse measure numerik: before=300; affected=15; after=300; value_impact=0.00; seconds=0.005653;
+Standarisasi unit dan qty_ton: before=300; affected=65; after=300; value_impact=0.00; seconds=0.008089; MT/ton=ton; kg/1000=ton
+Standarisasi teks dan lookup relasi: before=300; affected=1321; after=300; value_impact=0.00; seconds=0.111975; fuzzy threshold kategori=90; port=92; matched category=0; matched port=0
 
-VERIFIKASI DI POSTGRESQL
-----------------------------------------
-  Total baris clean_data     : 4,260
-  Unique transaction_id      : 4,260
-  Rentang tanggal            : 2023-01-01 s.d. 2024-12-31
-  Mismatch total_harga       : 0  (harus 0)
-  Harga/qty invalid          : 0  (harus 0)
+Duplicate value impact (calculable only)=304051670.00
+Rejected value impact (calculable only)=-376540425.00
+Date order audit: {'voyage_unique_sequence': 77, 'voyage_unresolved_ambiguous': 36, 'voyage_invalid_order': 32, 'voyage_incomplete': 16, 'eta_before_etd_assumed': 5, 'docking_before_eta_assumed': 34}
+Derived source calendar mismatch counts: {'day_name': 16, 'month_name': 18, 'quarter': 0, 'year': 0}
 
-  Distribusi kategori:
-    Aksesori                    794
-    Atasan Pria                 774
-    Alas Kaki                   586
-    Bawahan Pria                529
-    Bawahan Wanita              415
-    Tas                         399
-    Outerwear                   387
-    Atasan Wanita               376
+ETL VALIDATION
+{'checks': {'unique_shipment_id': True, 'positive_qty': True, 'positive_unit_price': True, 'shipment_date_complete': True, 'total_value_formula': True, 'reconciled': True, 'drop_below_warning': False}, 'clean_rows': 271, 'rejected_rows': 29, 'sum_qty_ton': 283394.13, 'sum_total_nilai': 11869664776.0, 'shipment_min': Timestamp('2026-01-01 00:00:00'), 'shipment_max': Timestamp('2026-06-28 00:00:00')}
+DATABASE VERIFICATION
+{'rows': 271, 'unique_shipment_ids': 271, 'sum_qty_ton': 283394.13, 'sum_total_nilai': 11869664776.0, 'shipment_min': datetime.date(2026, 1, 1), 'shipment_max': datetime.date(2026, 6, 28), 'invalid_measures': 0, 'missing_required': 0}
+Total runtime seconds=0.561

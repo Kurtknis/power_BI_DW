@@ -1,0 +1,8 @@
+BENCHMARK VECTORIZATION MSC
+Input: 306 baris x 28 kolom; replikasi=100; benchmark_rows=30,600
+Scalar loop hanya dipakai sebagai pembanding benchmark, bukan implementasi ETL.
+Median dari tiga pengulangan; waktu detik.
+
+parse tanggal multi-format: vectorized=0.412076s; scalar loop=0.529097s; speedup=1.28x
+standardisasi teks NFKD: vectorized=0.122828s; scalar loop=0.038604s; speedup=0.31x
+imputasi nama per customer: vectorized=0.030011s; scalar loop=0.065995s; speedup=2.20x

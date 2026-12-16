@@ -1,520 +1,529 @@
-"""
-ETL: transaksi_raw.csv -> tabel clean_data di PostgreSQL.
+"""Vectorized MSC shipment ETL: raw CSV -> clean_data."""
 
-Urutan langkah:
-  1. Extract  — baca CSV
-  2. Transform — 8 langkah cleansing berurutan
-  3. Load     — buat tabel clean_data via DDL eksplisit, lalu bulk insert
-  4. Report   — tulis logs/etl_report.txt
+from __future__ import annotations
 
-Setiap langkah mencatat jumlah baris/nilai yang terpengaruh (before vs after).
-"""
-
+import io
 import os
-import re
-import sys
-import textwrap
+import time
 from datetime import datetime
+from itertools import product
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
 import psycopg2
-import psycopg2.extras
 from dotenv import load_dotenv
+from rapidfuzz import fuzz, process
 
-# ---------------------------------------------------------------------------
-# Config
-# ---------------------------------------------------------------------------
+ROOT = Path(__file__).resolve().parent.parent
+load_dotenv(ROOT / ".env", override=True)
 
-load_dotenv(Path(__file__).parent.parent / ".env", override=True)
-
-PG_HOST = os.getenv("POSTGRES_HOST", "localhost")
-PG_PORT = int(os.getenv("POSTGRES_PORT", "5433"))
-PG_DB   = os.getenv("POSTGRES_DB",   "datawarehouse")
-PG_USER = os.getenv("POSTGRES_USER", "dwuser")
-PG_PASS = os.getenv("POSTGRES_PASSWORD", "")
-
-INPUT_CSV  = Path("data/raw/transaksi_raw.csv")
-LOG_FILE   = Path("logs/etl_report.txt")
-
-# Harga satuan maksimum yang masih masuk akal untuk produk fashion Toko Maju
-MAX_HARGA  = 10_000_000
-# Tanggal operasional toko
-MIN_DATE   = pd.Timestamp("2023-01-01")
-MAX_DATE   = pd.Timestamp("2024-12-31")
-
-# Mapping kanonik untuk kategori dan kota
-KATEGORI_MAP = {
-    "atasan pria":    "Atasan Pria",
-    "atasan  pria":   "Atasan Pria",
-    "atasaan pria":   "Atasan Pria",
-    "outerwear":      "Outerwear",
-    "outer wear":     "Outerwear",
-    "outer wear":     "Outerwear",
-    "bawahan pria":   "Bawahan Pria",
-    "bawhan pria":    "Bawahan Pria",
-    "atasan wanita":  "Atasan Wanita",
-    "atassan wanita": "Atasan Wanita",
-    "bawahan wanita": "Bawahan Wanita",
-    "alas kaki":      "Alas Kaki",
-    "alaskaki":       "Alas Kaki",
-    "aksesori":       "Aksesori",
-    "accessori":      "Aksesori",
-    "aksesoris":      "Aksesori",
-    "tas":            "Tas",
-    "taas":           "Tas",
+INPUT_CSV = ROOT / "data_kotor_ekspor_impor_msc.csv"
+DDL_FILE = ROOT / "sql/01_clean_data_ddl.sql"
+LOG_FILE = ROOT / "logs/etl_report.txt"
+REJECTED_FILE = ROOT / "logs/rejected_rows.csv"
+MISSING_TOKENS = {"", "-", "n/a", "na", "nan", "null", "none"}
+MONTHS_ID = {
+    "januari": 1, "februari": 2, "maret": 3, "april": 4,
+    "mei": 5, "juni": 6, "juli": 7, "agustus": 8,
+    "september": 9, "oktober": 10, "november": 11, "desember": 12,
+}
+MONTH_NAMES_ID = {
+    1: "Januari", 2: "Februari", 3: "Maret", 4: "April",
+    5: "Mei", 6: "Juni", 7: "Juli", 8: "Agustus",
+    9: "September", 10: "Oktober", 11: "November", 12: "Desember",
+}
+DAY_NAMES_ID = {
+    0: "Senin", 1: "Selasa", 2: "Rabu", 3: "Kamis",
+    4: "Jumat", 5: "Sabtu", 6: "Minggu",
+}
+DAY_LOOKUP = {name.casefold(): number for number, name in DAY_NAMES_ID.items()}
+CATEGORY_ALIASES = {
+    "charcoal": "Arang", "arang": "Arang",
+    "sawit": "Sawit", "kelapa sawit": "Sawit",
+    "karet": "Karet", "rubber": "Karet",
+    "coffee": "Kopi", "kopi": "Kopi",
+    "kayu": "Kayu", "wood": "Kayu",
+    "nikel": "Nikel", "nickel": "Nikel",
+    "batubara": "Batubara", "coal": "Batubara",
+    "cocoa": "Kakao", "kakao": "Kakao",
+    "rotan": "Rotan", "rattan": "Rotan",
+    "rempah": "Rempah", "spice": "Rempah", "spices": "Rempah",
+    "tekstil": "Tekstil", "textile": "Tekstil",
+}
+CATEGORY_NAMES = sorted(set(CATEGORY_ALIASES.values()))
+STATUS_ALIASES = {
+    "docked": "Docked", "delivered": "Delivered",
+    "delayed": "Delayed", "terlambat": "Delayed",
+    "in transit": "In Transit",
 }
 
-KOTA_MAP = {
-    "tangerang selatan":    "Tangerang Selatan",
-    "tangerang  selatan":   "Tangerang Selatan",
-    "tanggerang selatan":   "Tangerang Selatan",
-    "tangsel":              "Tangerang Selatan",
-    "jakarta selatan":      "Jakarta Selatan",
-    "jakarta  selatan":     "Jakarta Selatan",
-    "jaksel":               "Jakarta Selatan",
-    "jakarta barat":        "Jakarta Barat",
-    "jakbar":               "Jakarta Barat",
-    "jakarta pusat":        "Jakarta Pusat",
-    "depok":                "Depok",
-    "bekasi":               "Bekasi",
-    "bkasi":                "Bekasi",
-    "bogor":                "Bogor",
-}
 
-# DDL tabel clean_data — tipe data eksplisit, bukan auto-schema
-CLEAN_DATA_DDL = """
-DROP TABLE IF EXISTS clean_data;
-
-CREATE TABLE clean_data (
-    clean_id        SERIAL          PRIMARY KEY,
-    transaction_id  VARCHAR(10)     NOT NULL,
-    tanggal         DATE            NOT NULL,
-    nama_produk     VARCHAR(100)    NOT NULL,
-    kategori        VARCHAR(50)     NOT NULL,
-    harga_satuan    INTEGER         NOT NULL,
-    qty             SMALLINT        NOT NULL,
-    total_harga     INTEGER         NOT NULL,
-    nama_pelanggan  VARCHAR(150),
-    kota            VARCHAR(60)     NOT NULL,
-    metode_bayar    VARCHAR(30)     NOT NULL,
-    saluran         VARCHAR(20)     NOT NULL
-);
-"""
-
-# ---------------------------------------------------------------------------
-# Logging helper
-# ---------------------------------------------------------------------------
-
-_log_lines: list[str] = []
-
-def log(msg: str = "") -> None:
-    print(msg)
-    _log_lines.append(msg)
-
-
-def log_step(title: str, before: int, after: int, detail: str = "") -> None:
-    removed = before - after
-    pct = removed / before * 100 if before > 0 else 0
-    log(f"  [{title}]")
-    log(f"    Sebelum : {before:,} baris")
-    log(f"    Sesudah : {after:,} baris")
-    log(f"    Dihapus : {removed:,} ({pct:.1f}%)")
-    if detail:
-        log(f"    Info    : {detail}")
-
-
-def section(title: str) -> None:
-    bar = "=" * 65
-    log(f"\n{bar}\n  {title}\n{bar}")
-
-
-# ---------------------------------------------------------------------------
-# 1. Extract
-# ---------------------------------------------------------------------------
-
-def extract(path: Path) -> pd.DataFrame:
-    df = pd.read_csv(path, dtype=str)
-    df.replace(["", "-", "N/A"], np.nan, inplace=True)
-    return df
-
-
-# ---------------------------------------------------------------------------
-# 2. Transform
-# ---------------------------------------------------------------------------
-
-def parse_harga(series: pd.Series) -> pd.Series:
-    """Konversi string rupiah/angka ke integer."""
-    cleaned = (
-        series.astype(str)
-        .str.replace(r"[Rr][Pp]\s*", "", regex=True)
-        .str.replace(r"\.", "", regex=True)
-        .str.replace(",", ".", regex=False)
-        .str.strip()
-    )
-    return pd.to_numeric(cleaned, errors="coerce")
-
-
-def parse_tanggal(series: pd.Series) -> pd.Series:
-    parsed = pd.Series(pd.NaT, index=series.index)
-    for fmt in ["%d/%m/%Y", "%Y-%m-%d", "%d-%b-%Y", "%m/%d/%Y"]:
-        mask = parsed.isna() & series.notna()
-        if not mask.any():
-            break
-        try:
-            parsed[mask] = pd.to_datetime(series[mask], format=fmt, errors="coerce")
-        except Exception:
-            pass
-    return parsed
-
-
-def transform(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
-    stats: dict[str, dict] = {}
-    before_total = len(df)
-    log(f"Baris awal   : {before_total:,}")
-
-    # --- Langkah 1: Hapus duplikat baris identik ---
-    b = len(df)
-    df = df.drop_duplicates()
-    stats["1_dup_baris"] = {"before": b, "after": len(df),
-                             "detail": "baris identik"}
-    log_step("Duplikat baris identik", b, len(df))
-
-    # --- Langkah 2: Transaction_id dobel → simpan yang pertama muncul ---
-    b = len(df)
-    df = df.drop_duplicates(subset=["transaction_id"], keep="first")
-    stats["2_dup_tid"] = {"before": b, "after": len(df),
-                           "detail": "transaction_id dobel (keep first)"}
-    log_step("Transaction_id dobel", b, len(df))
-
-    # --- Langkah 3: Drop baris jika transaction_id null ---
-    b = len(df)
-    df = df.dropna(subset=["transaction_id"])
-    stats["3_null_tid"] = {"before": b, "after": len(df),
-                            "detail": "transaction_id NULL"}
-    log_step("transaction_id NULL", b, len(df))
-
-    # --- Langkah 4: Parse & validasi tanggal ---
-    df["tanggal"] = parse_tanggal(df["tanggal"])
-    b = len(df)
-    # Hapus tanggal tidak terparsing
-    df = df.dropna(subset=["tanggal"])
-    invalid_tgl  = b - len(df)
-    b2 = len(df)
-    # Hapus tanggal di luar rentang operasional (masa depan / terlalu lama)
-    df = df[(df["tanggal"] >= MIN_DATE) & (df["tanggal"] <= MAX_DATE)]
-    out_of_range = b2 - len(df)
-    stats["4_tanggal"] = {
-        "before": b, "after": len(df),
-        "detail": f"tidak terparsing={invalid_tgl}, di luar rentang={out_of_range}",
-    }
-    log_step("Validasi tanggal", b, len(df),
-             f"tidak terparsing={invalid_tgl}, di luar rentang={out_of_range}")
-
-    # --- Langkah 5: Parse & validasi harga dan qty ---
-    df["harga_satuan"] = parse_harga(df["harga_satuan"])
-    df["total_harga"]  = parse_harga(df["total_harga"])
-    df["qty"]          = pd.to_numeric(df["qty"], errors="coerce")
-
-    b = len(df)
-    # Drop baris jika harga/qty tidak bisa diparsing
-    df = df.dropna(subset=["harga_satuan", "qty", "total_harga"])
-    parsed_bad = b - len(df)
-    b2 = len(df)
-    # Drop harga <= 0
-    df = df[df["harga_satuan"] > 0]
-    harga_invalid = b2 - len(df)
-    b3 = len(df)
-    # Drop qty <= 0
-    df = df[df["qty"] > 0]
-    qty_invalid = b3 - len(df)
-    b4 = len(df)
-    # Drop outlier harga > MAX_HARGA
-    df = df[df["harga_satuan"] <= MAX_HARGA]
-    outlier = b4 - len(df)
-
-    stats["5_numerik"] = {
-        "before": b, "after": len(df),
-        "detail": (f"tidak terparsing={parsed_bad}, harga<=0={harga_invalid}, "
-                   f"qty<=0={qty_invalid}, outlier_harga={outlier}"),
-    }
-    log_step("Validasi numerik", b, len(df),
-             f"tidak terparsing={parsed_bad}, harga<=0={harga_invalid}, "
-             f"qty<=0={qty_invalid}, outlier={outlier}")
-
-    # Konversi ke tipe integer
-    df["harga_satuan"] = df["harga_satuan"].round().astype(int)
-    df["total_harga"]  = df["total_harga"].round().astype(int)
-    df["qty"]          = df["qty"].astype(int)
-
-    # --- Langkah 6: Perbaiki total_harga yang mismatch ---
-    b = len(df)
-    mismatch_before = (df["total_harga"] != df["harga_satuan"] * df["qty"]).sum()
-    df["total_harga"] = df["harga_satuan"] * df["qty"]   # koreksi paksa
-    stats["6_total_fix"] = {
-        "before": mismatch_before, "after": 0,
-        "detail": "total_harga di-recalculate dari harga_satuan * qty",
-    }
-    log(f"\n  [Perbaiki total_harga mismatch]")
-    log(f"    Baris mismatch (sebelum): {mismatch_before:,}")
-    log(f"    Semua baris di-recalculate  total_harga = harga_satuan x qty")
-
-    # --- Langkah 7: Normalisasi teks (kategori, kota) ---
-    before_kat  = df["kategori"].isna().sum()
-    before_kota = df["kota"].isna().sum()
-
-    df["kategori"] = (
-        df["kategori"]
-        .str.strip()
-        .str.lower()
-        .map(lambda v: KATEGORI_MAP.get(v, None) if pd.notna(v) else np.nan)
-    )
-    df["kota"] = (
-        df["kota"]
-        .str.strip()
-        .str.lower()
-        .map(lambda v: KOTA_MAP.get(v, None) if pd.notna(v) else np.nan)
-    )
-
-    after_kat_null  = df["kategori"].isna().sum()
-    after_kota_null = df["kota"].isna().sum()
-    log(f"\n  [Normalisasi teks kategori & kota]")
-    log(f"    kategori null sebelum={before_kat}, setelah mapping={after_kat_null}")
-    log(f"    kota null sebelum={before_kota}, setelah mapping={after_kota_null}")
-
-    # Kategori/kota yang tidak dikenali juga di-drop
-    b = len(df)
-    df = df.dropna(subset=["kategori", "kota"])
-    stats["7_norm_teks"] = {
-        "before": b, "after": len(df),
-        "detail": f"drop kategori/kota tidak dikenali setelah mapping",
-    }
-    log_step("Drop kategori/kota tidak dikenali", b, len(df))
-
-    # Metode bayar — hilangkan missing
-    df["metode_bayar"] = df["metode_bayar"].str.strip()
-    b = len(df)
-    df = df.dropna(subset=["metode_bayar"])
-    stats["8_metode"] = {
-        "before": b, "after": len(df),
-        "detail": "drop metode_bayar NULL",
-    }
-    log_step("Drop metode_bayar NULL", b, len(df))
-
-    # nama_pelanggan boleh null — isi dengan 'Tidak Diketahui'
-    missing_pelanggan = df["nama_pelanggan"].isna().sum()
-    df["nama_pelanggan"] = df["nama_pelanggan"].fillna("Tidak Diketahui")
-    log(f"\n  [nama_pelanggan NULL]")
-    log(f"    Diisi 'Tidak Diketahui': {missing_pelanggan:,} baris")
-
-    # Pastikan saluran konsisten
-    df["saluran"] = df["saluran"].str.strip().str.title()
-
-    log(f"\nBaris akhir  : {len(df):,}")
-    log(f"Total dibuang: {before_total - len(df):,} ({(before_total - len(df))/before_total*100:.1f}%)")
-
-    return df, stats
-
-
-# ---------------------------------------------------------------------------
-# 3. Load
-# ---------------------------------------------------------------------------
-
-def get_conn():
+def get_connection() -> psycopg2.extensions.connection:
     return psycopg2.connect(
-        host=PG_HOST, port=PG_PORT, dbname=PG_DB,
-        user=PG_USER, password=PG_PASS,
+        host=os.getenv("POSTGRES_HOST", "127.0.0.1"),
+        port=int(os.getenv("POSTGRES_PORT", "5432")),
+        dbname=os.getenv("POSTGRES_DB", "datawarehouse"),
+        user=os.getenv("POSTGRES_USER", "dwuser"),
+        password=os.getenv("POSTGRES_PASSWORD", ""),
     )
 
 
-def load(df: pd.DataFrame) -> int:
-    conn = get_conn()
-    cur  = conn.cursor()
+def extract(path: Path = INPUT_CSV) -> pd.DataFrame:
+    frame = pd.read_csv(path, dtype="string", keep_default_na=False)
+    frame.insert(0, "_source_row", np.arange(2, len(frame) + 2))
+    for column in frame.columns:
+        if column != "_source_row":
+            value = frame[column].astype("string").str.strip()
+            frame[column] = value.mask(value.str.casefold().isin(MISSING_TOKENS))
+    return frame
 
-    # DDL — hapus dan buat ulang tabel
-    cur.execute(CLEAN_DATA_DDL)
-    conn.commit()
-    log(f"\n  Tabel clean_data di-drop dan dibuat ulang.")
 
-    # Siapkan data untuk insert
-    records = [
-        (
-            row.transaction_id,
-            row.tanggal.date() if hasattr(row.tanggal, "date") else row.tanggal,
-            row.nama_produk,
-            row.kategori,
-            int(row.harga_satuan),
-            int(row.qty),
-            int(row.total_harga),
-            row.nama_pelanggan if pd.notna(row.nama_pelanggan) else None,
-            row.kota,
-            row.metode_bayar,
-            row.saluran,
+def normalize_text(values: pd.Series) -> pd.Series:
+    return (
+        values.astype("string").str.normalize("NFKD")
+        .str.encode("ascii", errors="ignore").str.decode("ascii")
+        .str.casefold().str.strip().str.replace(r"\s+", " ", regex=True)
+    )
+
+
+def parse_date_candidates(values: pd.Series) -> tuple[pd.Series, pd.Series]:
+    text = values.astype("string").str.strip()
+    dmy = pd.Series(pd.NaT, index=values.index, dtype="datetime64[ns]")
+    mdy = dmy.copy()
+
+    iso_timestamp = text.str.match(r"^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}$", na=False)
+    iso_date = text.str.match(r"^\d{4}-\d{2}-\d{2}$", na=False)
+    iso_mask = iso_timestamp | iso_date
+    iso_values = pd.to_datetime(text.where(iso_mask).str.slice(0, 10), format="%Y-%m-%d", errors="coerce")
+    dmy = dmy.fillna(iso_values)
+    mdy = mdy.fillna(iso_values)
+
+    for separator, pattern in [("/", r"^\d{1,2}/\d{1,2}/\d{4}$"), ("-", r"^\d{1,2}-\d{1,2}-\d{4}$")]:
+        mask = text.str.match(pattern, na=False) & dmy.isna() & mdy.isna()
+        dmy_format = f"%d{separator}%m{separator}%Y"
+        mdy_format = f"%m{separator}%d{separator}%Y"
+        dmy = dmy.fillna(pd.to_datetime(text.where(mask), format=dmy_format, errors="coerce"))
+        mdy = mdy.fillna(pd.to_datetime(text.where(mask), format=mdy_format, errors="coerce"))
+
+    named_mask = text.str.match(r"^\d{1,2}\s+[A-Za-z]+\s+\d{4}$", na=False) & dmy.isna() & mdy.isna()
+    normalized = normalize_text(text.where(named_mask))
+    for month_name, month_number in MONTHS_ID.items():
+        normalized = normalized.str.replace(rf"\b{month_name}\b", f"{month_number:02d}", regex=True)
+    parts = normalized.str.extract(r"^(\d{1,2})\s+(\d{1,2})\s+(\d{4})$")
+    named_dates = pd.to_datetime(
+        parts[2] + "-" + parts[1].str.zfill(2) + "-" + parts[0].str.zfill(2),
+        format="%Y-%m-%d", errors="coerce",
+    )
+    dmy = dmy.fillna(named_dates)
+    mdy = mdy.fillna(named_dates)
+    return dmy, mdy
+
+
+def _unique_date_options(first: pd.Series, second: pd.Series) -> list[pd.Series]:
+    return [first, second.mask(second.eq(first))]
+
+
+def resolve_voyage_dates(frame: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, int]]:
+    result = frame.copy()
+    date_columns = ["etd", "eta", "docking_date"]
+    candidates = {column: parse_date_candidates(result[column]) for column in date_columns}
+    options = {column: _unique_date_options(*candidates[column]) for column in date_columns}
+    combinations: list[tuple[pd.Series, pd.Series, pd.Series, pd.Series]] = []
+    valid_count = pd.Series(0, index=result.index, dtype="int8")
+    for etd_choice, eta_choice, dock_choice in product(range(2), repeat=3):
+        etd_value = options["etd"][etd_choice]
+        eta_value = options["eta"][eta_choice]
+        dock_value = options["docking_date"][dock_choice]
+        complete = etd_value.notna() & eta_value.notna() & dock_value.notna()
+        ordered = complete & etd_value.le(eta_value) & eta_value.le(dock_value)
+        combinations.append((etd_value, eta_value, dock_value, ordered))
+        valid_count += ordered.astype("int8")
+
+    for column in date_columns:
+        first, second = candidates[column]
+        result[column] = first.fillna(second)
+    uniquely_resolved = valid_count.eq(1)
+    for etd_value, eta_value, dock_value, valid in combinations:
+        selected = valid & uniquely_resolved
+        result.loc[selected, "etd"] = etd_value.loc[selected]
+        result.loc[selected, "eta"] = eta_value.loc[selected]
+        result.loc[selected, "docking_date"] = dock_value.loc[selected]
+
+    complete_dates = pd.concat(
+        [(options[column][0].notna() | options[column][1].notna()) for column in date_columns],
+        axis=1,
+    ).all(axis=1)
+    ambiguous_dates = pd.concat(
+        [
+            candidates[column][0].notna()
+            & candidates[column][1].notna()
+            & candidates[column][0].ne(candidates[column][1])
+            for column in date_columns
+        ],
+        axis=1,
+    ).any(axis=1)
+    stats = {
+        "voyage_unique_sequence": int((complete_dates & uniquely_resolved & ambiguous_dates).sum()),
+        "voyage_unresolved_ambiguous": int((complete_dates & valid_count.gt(1) & ambiguous_dates).sum()),
+        "voyage_invalid_order": int((complete_dates & valid_count.eq(0)).sum()),
+        "voyage_incomplete": int((~complete_dates).sum()),
+        "eta_before_etd_assumed": int((result["eta"] < result["etd"]).sum()),
+        "docking_before_eta_assumed": int((result["docking_date"] < result["eta"]).sum()),
+    }
+    return result, stats
+
+
+def fuzzy_standardize(
+    values: pd.Series, canonical_values: list[str], threshold: int = 90
+) -> tuple[pd.Series, int]:
+    observed = values.dropna().unique().tolist()
+    if not observed or not canonical_values:
+        return values, 0
+    scores = process.cdist(observed, canonical_values, scorer=fuzz.ratio)
+    best_indices = scores.argmax(axis=1)
+    best_scores = scores.max(axis=1)
+    lookup = {
+        value: canonical_values[index] if score >= threshold else value
+        for value, index, score in zip(observed, best_indices, best_scores, strict=True)
+    }
+    changed = values.notna() & values.ne(values.map(lookup))
+    return values.map(lookup), int(changed.sum())
+
+
+def _potential_value(frame: pd.DataFrame) -> float:
+    quantity = pd.to_numeric(frame.get("qty"), errors="coerce")
+    price = pd.to_numeric(frame.get("unit_price"), errors="coerce")
+    value = (quantity * price).sum(min_count=1)
+    return float(value) if pd.notna(value) else 0.0
+
+
+def _record_step(
+    records: list[dict[str, Any]], name: str, before: pd.DataFrame,
+    after: pd.DataFrame, affected: int, started: float, detail: str = "",
+) -> None:
+    records.append({
+        "name": name,
+        "before": len(before),
+        "affected": affected,
+        "after": len(after),
+        "value_impact": _potential_value(before) - _potential_value(after),
+        "seconds": time.perf_counter() - started,
+        "detail": detail,
+    })
+
+
+def transform(source: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, dict[str, Any]]:
+    records: list[dict[str, Any]] = []
+    raw = source.copy()
+    frame = source.copy()
+    for source_column in ["day_name", "month_name", "quarter", "year"]:
+        frame[f"_source_{source_column}"] = frame[source_column]
+
+    duplicate_identical = frame.duplicated(subset=[column for column in source.columns if column != "_source_row"])
+    duplicate_rows = frame.loc[duplicate_identical].copy()
+    started = time.perf_counter()
+    before = frame.copy()
+    frame = frame.loc[~duplicate_identical].copy()
+    _record_step(records, "Buang duplikat identik", before, frame, int(duplicate_identical.sum()), started)
+
+    nonempty_id = frame["shipment_id"].notna()
+    duplicate_id = nonempty_id & frame["shipment_id"].duplicated(keep="first")
+    duplicate_id_rows = frame.loc[duplicate_id].copy()
+    started = time.perf_counter()
+    before = frame.copy()
+    frame = frame.loc[~duplicate_id].copy()
+    _record_step(records, "Buang shipment_id berulang", before, frame, int(duplicate_id.sum()), started)
+
+    for column in ["shipment_date", "etd", "eta", "docking_date"]:
+        frame[column] = frame[column].astype("string").str.strip()
+    started = time.perf_counter()
+    before = frame.copy()
+    ship_dmy, ship_mdy = parse_date_candidates(frame["shipment_date"])
+    month_hint = normalize_text(frame["month_name"]).map(MONTHS_ID)
+    day_hint = normalize_text(frame["day_name"]).map(DAY_LOOKUP)
+    month_score_dmy = ship_dmy.dt.month.eq(month_hint).fillna(False).astype("int8")
+    month_score_mdy = ship_mdy.dt.month.eq(month_hint).fillna(False).astype("int8")
+    day_score_dmy = ship_dmy.dt.dayofweek.eq(day_hint).fillna(False).astype("int8")
+    day_score_mdy = ship_mdy.dt.dayofweek.eq(day_hint).fillna(False).astype("int8")
+    score_dmy = month_score_dmy + day_score_dmy
+    score_mdy = month_score_mdy + day_score_mdy
+    ambiguous_shipment = ship_dmy.notna() & ship_mdy.notna() & ship_dmy.ne(ship_mdy)
+    choose_mdy = score_mdy.gt(score_dmy)
+    resolved_by_hint = ambiguous_shipment & score_mdy.ne(score_dmy)
+    frame["shipment_date"] = ship_dmy.where(~choose_mdy, ship_mdy).fillna(ship_mdy)
+    frame, voyage_stats = resolve_voyage_dates(frame)
+    _record_step(
+        records, "Parse dan resolusi tanggal", before, frame,
+        int(resolved_by_hint.sum()) + voyage_stats["voyage_unique_sequence"], started,
+        f"shipment_date via day/month={int(resolved_by_hint.sum())}; "
+        f"fallback ambiguity shipment={int((ambiguous_shipment & ~resolved_by_hint).sum())}; "
+        f"voyage sequence unique={voyage_stats['voyage_unique_sequence']}; "
+        f"voyage ambiguous={voyage_stats['voyage_unresolved_ambiguous']}; "
+        f"invalid order={voyage_stats['voyage_invalid_order']}; "
+        f"incomplete={voyage_stats['voyage_incomplete']}",
+    )
+
+    started = time.perf_counter()
+    before = frame.copy()
+    frame["qty"] = pd.to_numeric(frame["qty"], errors="coerce")
+    frame["unit_price"] = pd.to_numeric(frame["unit_price"], errors="coerce")
+    _record_step(records, "Parse measure numerik", before, frame, int(frame[["qty", "unit_price"]].isna().any(axis=1).sum()), started)
+
+    started = time.perf_counter()
+    before = frame.copy()
+    frame["unit_asli"] = frame["unit"]
+    unit_key = normalize_text(frame["unit"])
+    frame["unit"] = np.select(
+        [unit_key.isin(["ton", "mt"]), unit_key.eq("kg")],
+        ["ton", "kg"], default="unknown",
+    )
+    frame["qty_asli"] = frame["qty"]
+    frame["qty_ton"] = np.where(frame["unit"].eq("kg"), frame["qty"] / 1000, frame["qty"])
+    _record_step(records, "Standarisasi unit dan qty_ton", before, frame, int(frame["unit"].ne(unit_key).sum()), started, "MT/ton=ton; kg/1000=ton")
+
+    started = time.perf_counter()
+    before = frame.copy()
+    text_columns = ["customer_name", "product_name", "category", "packaging", "customer_type", "membership_status", "shipping_line", "origin_port", "origin_city", "destination_port", "destination_country", "vessel_name", "status"]
+    for column in text_columns:
+        frame[column] = frame[column].astype("string").str.strip().str.replace(r"\s+", " ", regex=True)
+    customer_key = normalize_text(frame["customer_name"])
+    customer_key = customer_key.str.replace(r"^p\.?\s*t\.?\s*", "pt ", regex=True).str.replace(r"^c\.?\s*v\.?\s*", "cv ", regex=True)
+    frame["customer_name"] = customer_key.str.title().str.replace(r"^Pt\b", "PT", regex=True).str.replace(r"^Cv\b", "CV", regex=True)
+    type_key = normalize_text(frame["customer_type"])
+    frame["customer_type"] = type_key.map({"buyer": "Buyer", "importer": "Importer", "exporter": "Exporter", "eksportir": "Exporter"})
+    frame["shipping_line"] = "Mediterranean Shipping Company (MSC)"
+    category_key = normalize_text(frame["category"])
+    frame["category"] = category_key.map(CATEGORY_ALIASES)
+    frame["category"], fuzzy_category_count = fuzzy_standardize(frame["category"], CATEGORY_NAMES, 90)
+    port_aliases = {
+        "balikpapan": "Balikpapan", "bitung": "Bitung", "tanjung priok": "Tanjung Priok",
+        "tg priok": "Tanjung Priok", "tg. priok": "Tanjung Priok", "panjang": "Panjang",
+        "pelabuhan panjang": "Panjang", "makassar": "Makassar", "belawan": "Belawan",
+        "dumai": "Dumai", "tanjung emas": "Tanjung Emas", "tg emas": "Tanjung Emas",
+        "tanjung perak": "Tanjung Perak", "tg perak": "Tanjung Perak",
+    }
+    origin_port_key = normalize_text(frame["origin_port"])
+    frame["origin_port"] = origin_port_key.map(port_aliases).fillna(frame["origin_port"].str.title())
+    port_values = sorted(set(port_aliases.values()))
+    frame["origin_port"], fuzzy_port_count = fuzzy_standardize(frame["origin_port"], port_values, 92)
+    frame["origin_city"] = frame["origin_city"].str.title()
+    frame["destination_port"] = frame["destination_port"].str.title()
+    frame["destination_country"] = frame["destination_country"].str.title()
+    frame["vessel_name"] = frame["vessel_name"].str.title().str.replace(r"^Msc\b", "MSC", regex=True)
+    frame["packaging"] = frame["packaging"].str.title()
+    frame["status"] = normalize_text(frame["status"]).map(STATUS_ALIASES)
+    frame["membership_status"] = normalize_text(frame["membership_status"]).str.title()
+    frame["customer_id"] = frame["customer_id"].fillna("UNKNOWN")
+    frame["product_id"] = frame["product_id"].fillna("UNKNOWN")
+    frame["vessel_id"] = frame["vessel_id"].fillna("UNKNOWN")
+    for key, column in [("customer_id", "customer_name"), ("product_id", "product_name"), ("product_id", "category")]:
+        known_key = frame[key].ne("UNKNOWN")
+        known_rows = frame.loc[known_key]
+        mode_values = known_rows.groupby(key, dropna=False)[column].transform(
+            lambda values: values.mode().iloc[0] if not values.mode().empty else pd.NA
         )
-        for row in df.itertuples(index=False)
+        frame.loc[known_key, column] = known_rows[column].fillna(mode_values)
+    frame["customer_type"] = frame["customer_type"].fillna("Tidak Diketahui")
+    frame["customer_name"] = frame["customer_name"].fillna("Tidak Diketahui")
+    frame["product_name"] = frame["product_name"].fillna("Tidak Diketahui")
+    frame["category"] = frame["category"].fillna("Tidak Diketahui")
+    frame["packaging"] = frame["packaging"].fillna("Tidak Diketahui")
+    frame["status"] = frame["status"].fillna("Tidak Diketahui")
+    frame["membership_status"] = frame["membership_status"].fillna("Tidak Diketahui")
+    frame["origin_port"] = frame["origin_port"].fillna("Tidak Diketahui")
+    frame["origin_city"] = frame["origin_city"].fillna("Tidak Diketahui")
+    frame["destination_port"] = frame["destination_port"].fillna("Tidak Diketahui")
+    frame["destination_country"] = frame["destination_country"].fillna("Tidak Diketahui")
+    frame["vessel_name"] = frame["vessel_name"].fillna("Tidak Diketahui")
+    changed_text = sum(int(before[column].astype("string").ne(frame[column].astype("string")).sum()) for column in text_columns)
+    _record_step(records, "Standarisasi teks dan lookup relasi", before, frame, changed_text, started, f"fuzzy threshold kategori=90; port=92; matched category={fuzzy_category_count}; matched port={fuzzy_port_count}")
+
+    source_columns = source.columns.drop("_source_row")
+    original = raw.set_index("_source_row")
+    frame = frame.set_index("_source_row", drop=False)
+    reasons = pd.Series(pd.NA, index=frame.index, dtype="string")
+    reasons = reasons.mask(frame["shipment_id"].isna(), "shipment_id kosong")
+    reasons = reasons.mask(frame["shipment_date"].isna() & reasons.isna(), "shipment_date tidak dapat diparse")
+    reasons = reasons.mask(frame["qty"].isna() & reasons.isna(), "qty tidak dapat diparse")
+    reasons = reasons.mask(frame["qty"].le(0) & reasons.isna(), "qty <= 0")
+    reasons = reasons.mask(frame["unit_price"].isna() & reasons.isna(), "unit_price kosong/tidak dapat direkonstruksi")
+    reasons = reasons.mask(frame["unit_price"].le(0) & reasons.isna(), "unit_price <= 0")
+    reject_mask = reasons.notna()
+    rejected_ids = frame.index[reject_mask]
+    rejected_invalid = original.loc[rejected_ids, source_columns].copy()
+    rejected_invalid["source_row"] = rejected_ids.to_numpy()
+    rejected_invalid["reject_reason"] = reasons.loc[rejected_ids].to_numpy()
+    rejected_duplicate = original.loc[duplicate_id_rows["_source_row"], source_columns].copy()
+    rejected_duplicate["source_row"] = duplicate_id_rows["_source_row"].to_numpy()
+    rejected_duplicate["reject_reason"] = "shipment_id berulang non-identik"
+    rejected = pd.concat([rejected_duplicate, rejected_invalid], ignore_index=True)
+
+    accepted = frame.loc[~reject_mask].copy()
+    accepted["qty"] = accepted["qty"].astype("float64")
+    accepted["qty_ton"] = accepted["qty_ton"].astype("float64")
+    accepted["unit_price"] = accepted["unit_price"].astype("float64")
+    accepted["total_nilai"] = accepted["qty_asli"] * accepted["unit_price"]
+    accepted["lead_time_hari"] = (accepted["eta"] - accepted["etd"]).dt.days.astype("Int64")
+    accepted["delay_hari"] = (accepted["docking_date"] - accepted["eta"]).dt.days.astype("Int64")
+    accepted["is_ontime"] = accepted["delay_hari"].le(0).astype("boolean")
+    accepted["day_name"] = accepted["shipment_date"].dt.dayofweek.map(DAY_NAMES_ID)
+    accepted["month_name"] = accepted["shipment_date"].dt.month.map(MONTH_NAMES_ID)
+    accepted["quarter"] = "Q" + accepted["shipment_date"].dt.quarter.astype("string")
+    accepted["year"] = accepted["shipment_date"].dt.year.astype("Int64")
+    mismatch_counts = {
+        "day_name": int(normalize_text(accepted["day_name"]).ne(normalize_text(accepted["_source_day_name"])).sum()),
+        "month_name": int(normalize_text(accepted["month_name"]).ne(normalize_text(accepted["_source_month_name"])).sum()),
+        "quarter": int(accepted["quarter"].ne(accepted["_source_quarter"]).sum()),
+        "year": int(accepted["year"].astype("string").ne(accepted["_source_year"]).sum()),
+    }
+    output_columns = [
+        "shipment_id", "shipment_date", "customer_id", "customer_name", "customer_type",
+        "product_id", "product_name", "category", "packaging", "qty_asli", "unit_asli",
+        "unit", "qty_ton", "unit_price", "total_nilai", "vessel_id", "vessel_name",
+        "shipping_line", "origin_port", "origin_city", "destination_port", "destination_country",
+        "etd", "eta", "docking_date", "status", "membership_status", "day_name",
+        "month_name", "quarter", "year", "lead_time_hari", "delay_hari", "is_ontime",
     ]
+    accepted = accepted[output_columns].reset_index(drop=True)
+    for column in ["customer_type", "category", "packaging", "unit", "shipping_line", "status", "membership_status", "origin_city", "destination_country"]:
+        accepted[column] = accepted[column].astype("category")
 
-    insert_sql = """
-        INSERT INTO clean_data
-            (transaction_id, tanggal, nama_produk, kategori,
-             harga_satuan, qty, total_harga,
-             nama_pelanggan, kota, metode_bayar, saluran)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-    """
-    psycopg2.extras.execute_batch(cur, insert_sql, records, page_size=500)
-    conn.commit()
-
-    # Verifikasi row count
-    cur.execute("SELECT COUNT(*) FROM clean_data;")
-    count = cur.fetchone()[0]
-
-    cur.close()
-    conn.close()
-    return count
-
-
-# ---------------------------------------------------------------------------
-# 4. Verifikasi & Report
-# ---------------------------------------------------------------------------
-
-def verify() -> dict:
-    conn = get_conn()
-    cur  = conn.cursor()
-    results = {}
-
-    cur.execute("SELECT COUNT(*) FROM clean_data;")
-    results["total_rows"] = cur.fetchone()[0]
-
-    cur.execute("""
-        SELECT tanggal::text, COUNT(*) AS cnt
-        FROM clean_data
-        GROUP BY tanggal::text
-        ORDER BY cnt DESC
-        LIMIT 1;
-    """)
-    results["top_date"] = cur.fetchone()
-
-    cur.execute("SELECT MIN(tanggal), MAX(tanggal) FROM clean_data;")
-    mn, mx = cur.fetchone()
-    results["date_range"] = (mn, mx)
-
-    cur.execute("SELECT COUNT(DISTINCT transaction_id) FROM clean_data;")
-    results["unique_tid"] = cur.fetchone()[0]
-
-    cur.execute("""
-        SELECT COUNT(*) FROM clean_data
-        WHERE total_harga != harga_satuan * qty;
-    """)
-    results["mismatch_total"] = cur.fetchone()[0]
-
-    cur.execute("""
-        SELECT COUNT(*) FROM clean_data
-        WHERE harga_satuan <= 0 OR qty <= 0;
-    """)
-    results["invalid_num"] = cur.fetchone()[0]
-
-    cur.execute("""
-        SELECT kategori, COUNT(*) AS cnt
-        FROM clean_data
-        GROUP BY kategori
-        ORDER BY cnt DESC;
-    """)
-    results["kategori_dist"] = cur.fetchall()
-
-    cur.close()
-    conn.close()
-    return results
+    exact_removed_value = _potential_value(duplicate_rows)
+    rejected_value = _potential_value(frame.loc[reject_mask]) + _potential_value(duplicate_id_rows)
+    stats = {
+        "steps": records,
+        "raw_rows": len(source),
+        "clean_rows": len(accepted),
+        "rejected_rows": len(rejected),
+        "identical_duplicates": int(duplicate_identical.sum()),
+        "duplicate_ids_rejected": int(duplicate_id.sum()),
+        "duplicate_value_impact": exact_removed_value,
+        "rejected_value_impact": rejected_value,
+        "reconciliation_ok": len(source) == len(accepted) + len(rejected) + int(duplicate_identical.sum()),
+        "voyage": voyage_stats,
+        "derived_mismatch_counts": mismatch_counts,
+        "price_imputation": 0,
+        "drop_pct": (len(rejected) + int(duplicate_identical.sum())) / len(source) * 100 if len(source) else 0,
+    }
+    return accepted, rejected.reset_index(drop=True), stats
 
 
-def write_report(stats: dict, verify_results: dict) -> None:
-    LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
-
-    report_lines = [
-        "=" * 65,
-        "  ETL REPORT — Toko Maju Data Warehouse",
-        f"  Dijalankan: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}",
-        "=" * 65,
-        "",
-        "LANGKAH CLEANSING",
-        "-" * 40,
-    ]
-
-    step_labels = {
-        "1_dup_baris": "Hapus duplikat baris identik",
-        "2_dup_tid":   "Hapus transaction_id dobel",
-        "3_null_tid":  "Hapus transaction_id NULL",
-        "4_tanggal":   "Validasi tanggal",
-        "5_numerik":   "Validasi numerik (harga, qty)",
-        "6_total_fix": "Perbaiki total_harga mismatch",
-        "7_norm_teks": "Normalisasi kategori & kota",
-        "8_metode":    "Hapus metode_bayar NULL",
+def validate(clean: pd.DataFrame, rejected: pd.DataFrame, stats: dict[str, Any]) -> dict[str, Any]:
+    checks = {
+        "unique_shipment_id": bool(clean["shipment_id"].is_unique),
+        "positive_qty": bool(clean["qty_asli"].gt(0).all()),
+        "positive_unit_price": bool(clean["unit_price"].gt(0).all()),
+        "shipment_date_complete": bool(clean["shipment_date"].notna().all()),
+        "total_value_formula": bool(np.isclose(clean["total_nilai"], clean["qty_asli"] * clean["unit_price"]).all()),
+        "reconciled": bool(stats["reconciliation_ok"]),
+        "drop_below_warning": bool(stats["drop_pct"] <= 5),
+    }
+    failed = [name for name, passed in checks.items() if not passed]
+    if failed and failed != ["drop_below_warning"]:
+        raise ValueError(f"Validasi ETL gagal: {', '.join(failed)}")
+    return {
+        "checks": checks,
+        "clean_rows": len(clean),
+        "rejected_rows": len(rejected),
+        "sum_qty_ton": float(clean["qty_ton"].sum()),
+        "sum_total_nilai": float(clean["total_nilai"].sum()),
+        "shipment_min": clean["shipment_date"].min(),
+        "shipment_max": clean["shipment_date"].max(),
     }
 
-    for key, label in step_labels.items():
-        if key not in stats:
-            continue
-        s = stats[key]
-        b = s["before"]
-        a = s["after"]
-        d = s.get("detail", "")
-        if key == "6_total_fix":
-            report_lines.append(f"  {label}")
-            report_lines.append(f"    Mismatch diperbaiki: {b:,}  →  {a:,}")
-            report_lines.append(f"    {d}")
-        else:
-            report_lines.append(f"  {label}")
-            report_lines.append(f"    Sebelum={b:,}  Sesudah={a:,}  Dihapus={b-a:,}")
-            if d:
-                report_lines.append(f"    {d}")
 
-    report_lines += [
+def load(clean: pd.DataFrame) -> int:
+    columns = list(clean.columns)
+    buffer = io.StringIO()
+    clean.to_csv(buffer, index=False, header=False, na_rep=r"\N")
+    buffer.seek(0)
+    conn = get_connection()
+    try:
+        with conn:
+            with conn.cursor() as cursor:
+                cursor.execute(DDL_FILE.read_text(encoding="utf-8"))
+                cursor.copy_expert(
+                    f"COPY clean_data ({', '.join(columns)}) FROM STDIN WITH (FORMAT CSV, NULL '\\N')",
+                    buffer,
+                )
+                cursor.execute("SELECT COUNT(*) FROM clean_data")
+                return int(cursor.fetchone()[0])
+    finally:
+        conn.close()
+
+
+def verify_database() -> dict[str, Any]:
+    conn = get_connection()
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute("""
+                SELECT COUNT(*), COUNT(DISTINCT shipment_id), SUM(qty_ton), SUM(total_nilai),
+                       MIN(shipment_date), MAX(shipment_date),
+                       COUNT(*) FILTER (WHERE qty_ton <= 0 OR unit_price <= 0),
+                       COUNT(*) FILTER (WHERE shipment_id IS NULL OR shipment_date IS NULL)
+                FROM clean_data
+            """)
+            row = cursor.fetchone()
+        return {
+            "rows": int(row[0]), "unique_shipment_ids": int(row[1]),
+            "sum_qty_ton": float(row[2] or 0), "sum_total_nilai": float(row[3] or 0),
+            "shipment_min": row[4], "shipment_max": row[5],
+            "invalid_measures": int(row[6]), "missing_required": int(row[7]),
+        }
+    finally:
+        conn.close()
+
+
+def write_report(stats: dict[str, Any], checks: dict[str, Any], database: dict[str, Any], elapsed: float) -> None:
+    lines = [
+        "MSC EXPORT/IMPORT ETL REPORT",
+        f"Run: {datetime.now().isoformat(timespec='seconds')}",
+        f"Source rows={stats['raw_rows']}; clean={stats['clean_rows']}; rejected={stats['rejected_rows']}; identical_duplicates_removed={stats['identical_duplicates']}",
+        f"Reconciliation: raw = clean + rejected + identical_duplicates: {stats['raw_rows']} = {stats['clean_rows']} + {stats['rejected_rows']} + {stats['identical_duplicates']} -> {stats['reconciliation_ok']}",
+        f"Dropped including duplicates: {stats['drop_pct']:.2f}%" + (" WARNING: exceeds 5%" if stats['drop_pct'] > 5 else ""),
+        f"Missing unit_price rows dropped; price imputed={stats['price_imputation']}; currency and price basis remain unknown.",
         "",
-        "VERIFIKASI DI POSTGRESQL",
-        "-" * 40,
-        f"  Total baris clean_data     : {verify_results['total_rows']:,}",
-        f"  Unique transaction_id      : {verify_results['unique_tid']:,}",
-        f"  Rentang tanggal            : {verify_results['date_range'][0]} s.d. {verify_results['date_range'][1]}",
-        f"  Mismatch total_harga       : {verify_results['mismatch_total']}  (harus 0)",
-        f"  Harga/qty invalid          : {verify_results['invalid_num']}  (harus 0)",
-        "",
-        "  Distribusi kategori:",
+        "TRANSFORMATION STEPS",
     ]
-    for kat, cnt in verify_results["kategori_dist"]:
-        report_lines.append(f"    {kat:<25} {cnt:>5,}")
+    for step in stats["steps"]:
+        lines.append(
+            f"{step['name']}: before={step['before']}; affected={step['affected']}; after={step['after']}; "
+            f"value_impact={step['value_impact']:.2f}; seconds={step['seconds']:.6f}; {step['detail']}"
+        )
+    lines.extend([
+        "",
+        f"Duplicate value impact (calculable only)={stats['duplicate_value_impact']:.2f}",
+        f"Rejected value impact (calculable only)={stats['rejected_value_impact']:.2f}",
+        f"Date order audit: {stats['voyage']}",
+        f"Derived source calendar mismatch counts: {stats['derived_mismatch_counts']}",
+        "",
+        "ETL VALIDATION",
+        str(checks),
+        "DATABASE VERIFICATION",
+        str(database),
+        f"Total runtime seconds={elapsed:.3f}",
+    ])
+    LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
+    LOG_FILE.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print("\n".join(lines))
 
-    LOG_FILE.write_text("\n".join(report_lines))
 
-
-# ---------------------------------------------------------------------------
-# Main
-# ---------------------------------------------------------------------------
-
-def main():
-    section("EXTRACT")
-    df_raw = extract(INPUT_CSV)
-    log(f"File         : {INPUT_CSV}")
-    log(f"Baris dimuat : {len(df_raw):,}  |  Kolom: {len(df_raw.columns)}")
-
-    section("TRANSFORM")
-    df_clean, stats = transform(df_raw)
-
-    section("LOAD → clean_data")
-    inserted = load(df_clean)
-    log(f"  Baris ter-insert          : {inserted:,}")
-
-    section("VERIFIKASI")
-    vr = verify()
-    log(f"  Row count di DB           : {vr['total_rows']:,}")
-    log(f"  Unique transaction_id     : {vr['unique_tid']:,}")
-    log(f"  Rentang tanggal           : {vr['date_range'][0]} — {vr['date_range'][1]}")
-    log(f"  Mismatch total_harga      : {vr['mismatch_total']}  ✓" if vr['mismatch_total'] == 0
-        else f"  Mismatch total_harga      : {vr['mismatch_total']}  ← masih ada!")
-    log(f"  Harga/qty invalid         : {vr['invalid_num']}  ✓" if vr['invalid_num'] == 0
-        else f"  Harga/qty invalid         : {vr['invalid_num']}  ← masih ada!")
-
-    write_report(stats, vr)
-    log(f"\n  Laporan tersimpan → {LOG_FILE}")
+def main() -> None:
+    started = time.perf_counter()
+    raw = extract()
+    clean, rejected, stats = transform(raw)
+    checks = validate(clean, rejected, stats)
+    REJECTED_FILE.parent.mkdir(parents=True, exist_ok=True)
+    rejected.to_csv(REJECTED_FILE, index=False)
+    loaded = load(clean)
+    database = verify_database()
+    if loaded != len(clean) or database["rows"] != len(clean):
+        raise RuntimeError(f"Loaded row count mismatch: memory={len(clean)}, COPY={loaded}, database={database['rows']}")
+    if database["invalid_measures"] or database["missing_required"]:
+        raise RuntimeError(f"Database validation failed: {database}")
+    write_report(stats, checks, database, time.perf_counter() - started)
 
 
 if __name__ == "__main__":

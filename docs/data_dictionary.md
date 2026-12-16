@@ -1,151 +1,78 @@
-# Data Dictionary — Toko Maju Data Warehouse
+# Kamus Data MSC
 
-Versi: 1.0 | Studi kasus: Penjualan retail fashion "Toko Maju", Tangerang Selatan
+## Sumber dan Profil
 
----
-
-## Sumber Data
-
-| Atribut | Nilai |
+| Atribut | Hasil run |
 |---|---|
-| File mentah | `data/raw/transaksi_raw.csv` |
-| Periode data | 2023-01-01 s.d. 2024-12-31 |
-| Total baris raw | 4.880 |
-| Total baris clean | 4.260 |
-| Total dibuang | 620 (12,7%) |
+| Sumber | `data_kotor_ekspor_impor_msc.csv` |
+| Ukuran raw | 306 baris × 28 kolom, CRLF |
+| Periode `shipment_date` clean | 2026-01-01–2026-06-28 |
+| Clean / reject / duplikat identik | 271 / 29 / 6 |
+| Rekonsiliasi | 306 = 271 + 29 + 6 |
+| Unit clean | 178 baris `ton`, 93 baris `kg` |
+| Harga | Tidak ada metadata mata uang atau basis harga |
 
----
+## `clean_data`
 
-## Tabel: clean_data
+Satu baris per `shipment_id` unik setelah deduplikasi. Dibuat ulang oleh ETL menggunakan DDL `sql/01_clean_data_ddl.sql`.
 
-Tabel staging hasil ETL. Python membaca CSV → membersihkan → memuat ke tabel ini.
+| Kolom | Tipe PostgreSQL | Null | Arti |
+|---|---|---:|---|
+| `clean_id` | BIGINT identity | Tidak | Surrogate key staging |
+| `shipment_id` | VARCHAR(40) | Tidak | ID business key sumber, unik |
+| `shipment_date` | DATE | Tidak | Tanggal shipment hasil resolusi |
+| `customer_id`, `customer_name`, `customer_type` | VARCHAR | Tidak | Customer; type disimpan per shipment karena berubah antarbaris |
+| `product_id`, `product_name`, `category` | VARCHAR | Tidak | ID/label produk; nilai ID kosong memakai `UNKNOWN` |
+| `packaging` | VARCHAR(60) | Tidak | Kemasan; kosong menjadi `Tidak Diketahui` |
+| `qty_asli` | NUMERIC(18,3) | Tidak | Kuantitas dalam satuan sumber |
+| `unit_asli` | VARCHAR(20) | Tidak | Ejaan satuan sumber untuk jejak audit |
+| `unit` | VARCHAR(10) | Tidak | Satuan kanonik `ton` atau `kg` |
+| `qty_ton` | NUMERIC(18,3) | Tidak | Volume dalam ton; kg dibagi 1000, MT setara ton |
+| `unit_price` | NUMERIC(18,2) | Tidak | Harga numerik dengan basis dan mata uang tidak diketahui |
+| `total_nilai` | NUMERIC(24,2) | Tidak | `qty_asli × unit_price`; nominal indikatif |
+| `vessel_id`, `vessel_name`, `shipping_line` | VARCHAR | Tidak | Kapal dan perusahaan pelayaran kanonik |
+| `origin_port`, `origin_city` | VARCHAR | Tidak | Pelabuhan/kota asal; port dikanonisasi menjadi 9 nama |
+| `destination_port`, `destination_country` | VARCHAR | Tidak | Pelabuhan dan negara tujuan |
+| `etd`, `eta` | DATE | Tidak | Tanggal rencana keberangkatan/kedatangan |
+| `docking_date` | DATE | Ya | Tanggal docking aktual; kosong tidak diimputasi |
+| `status`, `membership_status` | VARCHAR | Tidak | Status; kosong diisi `Tidak Diketahui`; membership tidak stabil per customer |
+| `day_name`, `month_name`, `quarter`, `year` | VARCHAR/SMALLINT | Tidak | Kalender diturunkan kembali dari `shipment_date` |
+| `lead_time_hari` | INTEGER | Tidak | `eta - etd`; dapat negatif bila sumber bertentangan |
+| `delay_hari` | INTEGER | Ya | `docking_date - eta`; nilai negatif dipertahankan |
+| `is_ontime` | BOOLEAN | Ya | TRUE bila delay ≤ 0; NULL tanpa docking date |
 
-| Kolom | Tipe | Nullable | Keterangan |
-|---|---|---|---|
-| clean_id | SERIAL | NOT NULL | Surrogate key internal ETL, bukan business key |
-| transaction_id | VARCHAR(10) | NOT NULL | ID transaksi asli dari sumber; unik setelah cleansing |
-| tanggal | DATE | NOT NULL | Tanggal transaksi; rentang 2023-01-01–2024-12-31 |
-| nama_produk | VARCHAR(100) | NOT NULL | Nama produk standar; 22 nilai unik |
-| kategori | VARCHAR(50) | NOT NULL | Kategori produk; 8 nilai: Aksesori, Alas Kaki, Atasan Pria, Atasan Wanita, Bawahan Pria, Bawahan Wanita, Outerwear, Tas |
-| harga_satuan | INTEGER | NOT NULL | Harga per unit dalam rupiah; > 0, ≤ Rp 10.000.000 |
-| qty | SMALLINT | NOT NULL | Jumlah unit; > 0 |
-| total_harga | INTEGER | NOT NULL | Selalu = harga_satuan × qty; dikoreksi saat ETL |
-| nama_pelanggan | VARCHAR(150) | NULL | Nama pelanggan; diisi "Tidak Diketahui" jika kosong di sumber |
-| kota | VARCHAR(60) | NOT NULL | Kota pelanggan; 7 nilai: Bekasi, Bogor, Depok, Jakarta Barat, Jakarta Pusat, Jakarta Selatan, Tangerang Selatan |
-| metode_bayar | VARCHAR(30) | NOT NULL | 5 nilai: COD, E-Wallet, Kartu Kredit, Transfer Bank, Tunai |
-| saluran | VARCHAR(20) | NOT NULL | 3 nilai: Marketplace, Offline, Online |
+## Dimensi
 
----
-
-## Tabel: dim_tanggal
-
-Dimensi kalender. Dibuat dari `generate_series` SQL, bukan dari data transaksi.
-
-| Kolom | Tipe | Keterangan |
+| Tabel | Kolom utama | Grain dan jumlah run |
 |---|---|---|
-| tanggal_key | INTEGER (PK) | Format YYYYMMDD, contoh: 20230115 |
-| tanggal | DATE | Tanggal kalender; UNIQUE |
-| hari | SMALLINT | Hari dalam bulan, 1–31 |
-| bulan | SMALLINT | Nomor bulan, 1–12 |
-| nama_bulan | VARCHAR(15) | Nama bulan Bahasa Indonesia (dari PostgreSQL locale) |
-| kuartal | SMALLINT | 1–4 |
-| tahun | SMALLINT | 2023 atau 2024 |
-| nama_hari | VARCHAR(10) | Senin–Minggu |
-| is_weekend | BOOLEAN | TRUE jika Sabtu atau Minggu |
-| minggu_tahun | SMALLINT | ISO week number, 1–53 |
+| `dim_date` | `date_key` PK, `tanggal`, `hari`, `bulan`, `nama_bulan`, `kuartal`, `tahun`, `nama_hari`, `is_weekend` | Satu hari kalender; 365 hari 2026 + 1 sentinel tidak diketahui (366 baris) |
+| `dim_customer` | `customer_key` PK, `customer_id` UNIQUE, `customer_name` | Satu customer; 16 baris termasuk sentinel |
+| `dim_product` | `product_key` PK, `product_id` UNIQUE, `product_name`, `category` | Satu product ID; 23 baris termasuk sentinel |
+| `dim_vessel` | `vessel_key` PK, `vessel_id` UNIQUE, `vessel_name`, `shipping_line` | Satu kapal; 13 baris termasuk sentinel |
+| `dim_origin_port` | `origin_port_key` PK, `origin_port` UNIQUE, `origin_city` | Satu port asal; 10 baris termasuk sentinel |
+| `dim_destination_port` | `destination_port_key` PK, `destination_port` UNIQUE, `destination_country` | Satu port tujuan; 13 baris termasuk sentinel |
+| `dim_status` | `status_key` PK, `status` UNIQUE | Satu status kanonik; 5 baris |
+| `dim_packaging` | `packaging_key` PK, `packaging` UNIQUE | Satu kemasan kanonik; 6 baris termasuk sentinel |
 
-**Jumlah baris**: 731 (2023-01-01 s.d. 2024-12-31)
+Nama hari/bulan kalender dibuat melalui CASE SQL eksplisit dalam Bahasa Indonesia. Tidak bergantung pada locale PostgreSQL.
 
----
+## `fact_shipment`
 
-## Tabel: dim_produk
+Grain: satu baris per `shipment_id`; 271 baris pada run terakhir. `shipment_id` adalah degenerate dimension dan UNIQUE.
 
-Dimensi produk. Grain: kombinasi unik `nama_produk` + `kategori`.
+| Kelompok | Kolom |
+|---|---|
+| PK | `fact_shipment_key` |
+| FK | `shipment_date_key`, `etd_key`, `eta_key`, `docking_date_key`; `customer_key`, `product_key`, `vessel_key`, `origin_port_key`, `destination_port_key`, `status_key`, `packaging_key` |
+| Atribut transaksi | `shipment_id`, `customer_type`, `membership_status` |
+| Measure | `qty_asli`, `unit_asli`, `unit`, `qty_ton`, `unit_price`, `total_nilai`, `lead_time_hari`, `delay_hari`, `is_ontime` |
 
-| Kolom | Tipe | Keterangan |
-|---|---|---|
-| produk_key | SERIAL (PK) | Surrogate key |
-| nama_produk | VARCHAR(100) | Nama produk standar |
-| kategori | VARCHAR(50) | Kategori produk |
+Tanggal docking yang tidak tersedia menggunakan FK sentinel `dim_date.date_key = 0`, sementara measure `delay_hari` dan `is_ontime` tetap NULL.
 
-**Jumlah baris**: 22 (22 produk unik)
+## VIEW Dashboard
 
----
-
-## Tabel: dim_pelanggan
-
-Dimensi pelanggan. Grain: kombinasi unik `nama_pelanggan` + `kota`.
-
-| Kolom | Tipe | Keterangan |
-|---|---|---|
-| pelanggan_key | SERIAL (PK) | Surrogate key |
-| nama_pelanggan | VARCHAR(150) | Nama pelanggan; "Tidak Diketahui" untuk pelanggan anonim |
-| kota | VARCHAR(60) | Kota domisili pelanggan |
-
-**Jumlah baris**: 4.125
-
-> Catatan desain: dimensi ini bersifat snapshot — tidak ada SCD (Slowly Changing Dimension) karena sumber data tidak menyediakan riwayat perubahan atribut pelanggan.
-
----
-
-## Tabel: dim_saluran
-
-Dimensi saluran penjualan. Grain: kombinasi unik `saluran` + `metode_bayar`.
-
-| Kolom | Tipe | Keterangan |
-|---|---|---|
-| saluran_key | SERIAL (PK) | Surrogate key |
-| saluran | VARCHAR(20) | Marketplace, Offline, Online |
-| metode_bayar | VARCHAR(30) | COD, E-Wallet, Kartu Kredit, Transfer Bank, Tunai |
-
-**Jumlah baris**: 15 (3 saluran × 5 metode bayar)
-
----
-
-## Tabel: fact_penjualan
-
-Tabel fakta utama. Grain: satu baris = satu item produk dalam satu transaksi pada satu tanggal.
-
-| Kolom | Tipe | Nullable | Keterangan |
-|---|---|---|---|
-| penjualan_key | SERIAL (PK) | NOT NULL | Surrogate key fakta |
-| tanggal_key | INTEGER (FK) | NOT NULL | → dim_tanggal.tanggal_key |
-| produk_key | INTEGER (FK) | NOT NULL | → dim_produk.produk_key |
-| pelanggan_key | INTEGER (FK) | NOT NULL | → dim_pelanggan.pelanggan_key |
-| saluran_key | INTEGER (FK) | NOT NULL | → dim_saluran.saluran_key |
-| transaction_id | VARCHAR(10) | NOT NULL | Degenerate dimension; business key asli |
-| harga_satuan | INTEGER | NOT NULL | Measure; harga per unit saat transaksi |
-| qty | SMALLINT | NOT NULL | Measure; unit terjual |
-| total_harga | INTEGER | NOT NULL | Measure; = harga_satuan × qty |
-
-**Jumlah baris**: 4.260  
-**Total revenue**: Rp 3.366.404.000
-
-### Constraint pada fact_penjualan
-
-| Nama | Jenis | Definisi |
-|---|---|---|
-| fact_penjualan_pkey | PRIMARY KEY | penjualan_key |
-| fk_fact_tanggal | FOREIGN KEY | tanggal_key → dim_tanggal |
-| fk_fact_produk | FOREIGN KEY | produk_key → dim_produk |
-| fk_fact_pelanggan | FOREIGN KEY | pelanggan_key → dim_pelanggan |
-| fk_fact_saluran | FOREIGN KEY | saluran_key → dim_saluran |
-| chk_fact_total | CHECK | total_harga = harga_satuan × qty |
-| chk_fact_harga | CHECK | harga_satuan > 0 AND qty > 0 |
-
----
-
-## Masalah Data yang Ditemukan di Sumber (Sintetis)
-
-| Masalah | Jumlah | Penanganan |
-|---|---|---|
-| Baris duplikat identik | 54 | Dihapus (keep first) |
-| Transaction ID dobel | 26 | Dihapus (keep first) |
-| Tanggal di luar rentang (masa depan) | 48 | Dihapus |
-| Harga satuan ≤ 0 | 24 | Dihapus |
-| Qty ≤ 0 | 48 | Dihapus |
-| Harga outlier > Rp 10 juta | 13 | Dihapus |
-| Total harga mismatch | 108 | Dikoreksi (recalculate) |
-| Kategori/kota NULL atau tidak dikenali | 275 | Dihapus |
-| Metode bayar NULL | 132 | Dihapus |
-| Nama pelanggan NULL | 136 | Diisi "Tidak Diketahui" |
+- `vw_shipment_detail`: baris shipment dengan label dimensi dan empat tanggal.
+- `vw_kpi_total`: shipment, ton, nominal, on-time rate, rata-rata delay.
+- `vw_monthly_trend`: agregat bulanan.
+- `vw_destination_summary`, `vw_product_summary`, `vw_status_summary`.
+- `vw_vessel_performance`, `vw_route_performance`, `vw_insight_data`.

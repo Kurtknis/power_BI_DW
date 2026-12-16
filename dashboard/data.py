@@ -1,300 +1,241 @@
-"""
-Koneksi database dan fungsi query untuk dashboard Toko Maju.
+"""Read-only parameterized queries for the MSC dashboard."""
 
-Semua agregasi dilakukan di SQL (JOIN fact + dim via VIEW).
-Pandas hanya menerima hasil dan melakukan formatting/reindex.
-
-Semua query parametrik menggunakan bind params (sqlalchemy text + :param).
-Cache via st.cache_data dengan TTL 10 menit.
-"""
+from __future__ import annotations
 
 import os
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
 import streamlit as st
 from dotenv import load_dotenv
-from sqlalchemy import create_engine, text
+from sqlalchemy import URL, create_engine, text
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
 
-# ---------------------------------------------------------------------------
-# Config
-# ---------------------------------------------------------------------------
-load_dotenv(Path(__file__).parent.parent / ".env", override=True)
+ROOT = Path(__file__).resolve().parent.parent
+load_dotenv(ROOT / ".env", override=True)
 
 _HOST = os.getenv("POSTGRES_HOST", "localhost")
 _PORT = os.getenv("POSTGRES_PORT", "5433")
-_DB   = os.getenv("POSTGRES_DB",   "datawarehouse")
+_DB = os.getenv("POSTGRES_DB", "datawarehouse")
 _USER = os.getenv("POSTGRES_USER", "dwuser")
-_PASS = os.getenv("POSTGRES_PASSWORD", "")
+_PASSWORD = os.getenv("POSTGRES_PASSWORD", "")
+CONN_INFO = {"host": _HOST, "port": _PORT, "database": _DB, "user": _USER}
 
-DB_URL = f"postgresql+psycopg2://{_USER}:{_PASS}@{_HOST}:{_PORT}/{_DB}"
-
-# Info koneksi publik (tanpa password) untuk expander Koneksi
-CONN_INFO = {
-    "host":     _HOST,
-    "port":     _PORT,
-    "database": _DB,
-    "user":     _USER,
+FILTER_COLUMNS = {
+    "months": "d.bulan",
+    "countries": "d.destination_country",
+    "categories": "d.category",
+    "statuses": "d.status",
+    "vessels": "d.vessel_name",
 }
 
 
 @st.cache_resource
 def get_engine():
-    """Buat SQLAlchemy engine sekali, di-cache seumur sesi."""
-    return create_engine(DB_URL, pool_pre_ping=True)
+    url = URL.create(
+        "postgresql+psycopg2",
+        username=_USER,
+        password=_PASSWORD,
+        host=_HOST,
+        port=int(_PORT),
+        database=_DB,
+    )
+    return create_engine(url, pool_pre_ping=True)
 
 
-def _query(sql: str, params: dict | None = None) -> pd.DataFrame:
-    """Eksekusi query dan kembalikan DataFrame. Raise dengan pesan jelas jika gagal."""
+def _query(sql: str, params: dict[str, Any] | None = None) -> pd.DataFrame:
     try:
-        engine = get_engine()
-        with engine.connect() as conn:
-            return pd.read_sql(text(sql), conn, params=params or {})
-    except OperationalError as e:
-        st.error(
-            f"Tidak dapat terhubung ke database PostgreSQL "
-            f"({_HOST}:{_PORT}/{_DB}). "
-            f"Pastikan server berjalan dan konfigurasi .env sudah benar.\n\n"
-            f"Detail: {e}"
-        )
+        with get_engine().connect() as connection:
+            return pd.read_sql(text(sql), connection, params=params or {})
+    except OperationalError as error:
+        st.error(f"Tidak dapat terhubung ke PostgreSQL {_HOST}:{_PORT}/{_DB}. Detail: {error}")
         st.stop()
-    except SQLAlchemyError as e:
-        st.error(f"Query gagal: {e}")
+    except SQLAlchemyError as error:
+        st.error(f"Query dashboard gagal: {error}")
         st.stop()
 
 
-# ---------------------------------------------------------------------------
-# KPI
-# ---------------------------------------------------------------------------
-@st.cache_data(ttl=600)
-def get_kpi_total(tahun: list[int] | None = None,
-                  kategori: list[str] | None = None,
-                  kota: list[str] | None = None,
-                  saluran: list[str] | None = None) -> pd.DataFrame:
-    """
-    KPI aggregat dengan filter opsional.
-    Measure: Total Revenue, Total Transaksi, AOV, Total Qty.
-    """
-    where, params = _build_where(tahun, kategori, kota, saluran)
-    sql = f"""
-        SELECT
-            SUM(fp.total_harga)             AS total_revenue,
-            COUNT(*)                        AS total_transaksi,
-            ROUND(AVG(fp.total_harga), 0)   AS aov,
-            SUM(fp.qty)                     AS total_qty
-        FROM fact_penjualan fp
-        JOIN dim_tanggal   dt  ON dt.tanggal_key   = fp.tanggal_key
-        JOIN dim_produk    dp  ON dp.produk_key    = fp.produk_key
-        JOIN dim_pelanggan dpl ON dpl.pelanggan_key= fp.pelanggan_key
-        JOIN dim_saluran   ds  ON ds.saluran_key   = fp.saluran_key
-        {where}
-    """
-    return _query(sql, params)
+def _filters(filters: dict[str, list[Any]] | None) -> tuple[str, dict[str, Any]]:
+    if filters is None:
+        return "", {}
+    conditions: list[str] = []
+    params: dict[str, Any] = {}
+    for key, column in FILTER_COLUMNS.items():
+        selected = filters.get(key)
+        if selected is None:
+            continue
+        if not selected:
+            conditions.append("FALSE")
+        else:
+            conditions.append(f"{column} = ANY(:{key})")
+            params[key] = selected
+    return ("WHERE " + " AND ".join(conditions)) if conditions else "", params
 
 
 @st.cache_data(ttl=600)
-def get_kpi_per_bulan(tahun: list[int] | None = None,
-                      kategori: list[str] | None = None,
-                      kota: list[str] | None = None,
-                      saluran: list[str] | None = None) -> pd.DataFrame:
-    """Revenue bulanan dengan kolom MoM %."""
-    where, params = _build_where(tahun, kategori, kota, saluran)
-    sql = f"""
-        WITH bulanan AS (
-            SELECT
-                dt.tahun, dt.bulan, dt.nama_bulan,
-                SUM(fp.total_harga)         AS revenue,
-                COUNT(*)                    AS transaksi,
-                ROUND(AVG(fp.total_harga),0) AS aov
-            FROM fact_penjualan fp
-            JOIN dim_tanggal   dt  ON dt.tanggal_key    = fp.tanggal_key
-            JOIN dim_produk    dp  ON dp.produk_key     = fp.produk_key
-            JOIN dim_pelanggan dpl ON dpl.pelanggan_key = fp.pelanggan_key
-            JOIN dim_saluran   ds  ON ds.saluran_key    = fp.saluran_key
-            {where}
-            GROUP BY dt.tahun, dt.bulan, dt.nama_bulan
-        )
-        SELECT *,
-            LAG(revenue) OVER (ORDER BY tahun, bulan) AS revenue_bulan_lalu,
-            CASE
-                WHEN LAG(revenue) OVER (ORDER BY tahun, bulan) IS NULL
-                  OR LAG(revenue) OVER (ORDER BY tahun, bulan) = 0 THEN NULL
-                ELSE ROUND(
-                    (revenue - LAG(revenue) OVER (ORDER BY tahun, bulan)) * 100.0
-                    / LAG(revenue) OVER (ORDER BY tahun, bulan), 2)
-            END AS mom_pct
-        FROM bulanan
-        ORDER BY tahun, bulan
-    """
-    return _query(sql, params)
-
-
-# ---------------------------------------------------------------------------
-# Grafik
-# ---------------------------------------------------------------------------
-@st.cache_data(ttl=600)
-def get_revenue_kategori(tahun: list[int] | None = None,
-                         kota: list[str] | None = None,
-                         saluran: list[str] | None = None) -> pd.DataFrame:
-    where, params = _build_where(tahun, None, kota, saluran)
-    sql = f"""
-        SELECT dp.kategori,
-               SUM(fp.total_harga)          AS revenue,
-               COUNT(*)                     AS transaksi,
-               SUM(fp.qty)                  AS qty
-        FROM fact_penjualan fp
-        JOIN dim_tanggal   dt  ON dt.tanggal_key    = fp.tanggal_key
-        JOIN dim_produk    dp  ON dp.produk_key     = fp.produk_key
-        JOIN dim_pelanggan dpl ON dpl.pelanggan_key = fp.pelanggan_key
-        JOIN dim_saluran   ds  ON ds.saluran_key    = fp.saluran_key
-        {where}
-        GROUP BY dp.kategori
-        ORDER BY revenue DESC
-    """
-    return _query(sql, params)
-
-
-@st.cache_data(ttl=600)
-def get_top_produk(n: int = 10,
-                   tahun: list[int] | None = None,
-                   kategori: list[str] | None = None,
-                   kota: list[str] | None = None,
-                   saluran: list[str] | None = None) -> pd.DataFrame:
-    where, params = _build_where(tahun, kategori, kota, saluran)
-    sql = f"""
-        SELECT dp.nama_produk, dp.kategori,
-               SUM(fp.total_harga)          AS revenue,
-               COUNT(*)                     AS transaksi,
-               SUM(fp.qty)                  AS qty
-        FROM fact_penjualan fp
-        JOIN dim_tanggal   dt  ON dt.tanggal_key    = fp.tanggal_key
-        JOIN dim_produk    dp  ON dp.produk_key     = fp.produk_key
-        JOIN dim_pelanggan dpl ON dpl.pelanggan_key = fp.pelanggan_key
-        JOIN dim_saluran   ds  ON ds.saluran_key    = fp.saluran_key
-        {where}
-        GROUP BY dp.nama_produk, dp.kategori
-        ORDER BY revenue DESC
-        LIMIT :n
-    """
-    params["n"] = n
-    return _query(sql, params)
-
-
-@st.cache_data(ttl=600)
-def get_revenue_saluran(tahun: list[int] | None = None,
-                        kategori: list[str] | None = None,
-                        kota: list[str] | None = None) -> pd.DataFrame:
-    where, params = _build_where(tahun, kategori, kota, None)
-    sql = f"""
-        SELECT ds.saluran,
-               SUM(fp.total_harga)                                        AS revenue,
-               COUNT(*)                                                   AS transaksi,
-               ROUND(SUM(fp.total_harga)*100.0/SUM(SUM(fp.total_harga)) OVER(), 2) AS pct_revenue
-        FROM fact_penjualan fp
-        JOIN dim_tanggal   dt  ON dt.tanggal_key    = fp.tanggal_key
-        JOIN dim_produk    dp  ON dp.produk_key     = fp.produk_key
-        JOIN dim_pelanggan dpl ON dpl.pelanggan_key = fp.pelanggan_key
-        JOIN dim_saluran   ds  ON ds.saluran_key    = fp.saluran_key
-        {where}
-        GROUP BY ds.saluran
-        ORDER BY revenue DESC
-    """
-    return _query(sql, params)
-
-
-@st.cache_data(ttl=600)
-def get_heatmap_hari_bulan(tahun: list[int] | None = None,
-                           kategori: list[str] | None = None,
-                           saluran: list[str] | None = None) -> pd.DataFrame:
-    where, params = _build_where(tahun, kategori, None, saluran)
-    sql = f"""
-        SELECT dt.nama_hari, dt.bulan, dt.nama_bulan,
-               COUNT(*) AS transaksi
-        FROM fact_penjualan fp
-        JOIN dim_tanggal dt ON dt.tanggal_key = fp.tanggal_key
-        JOIN dim_produk  dp ON dp.produk_key  = fp.produk_key
-        JOIN dim_saluran ds ON ds.saluran_key = fp.saluran_key
-        {where}
-        GROUP BY dt.nama_hari, dt.bulan, dt.nama_bulan
-        ORDER BY dt.bulan
-    """
-    return _query(sql, params)
-
-
-@st.cache_data(ttl=600)
-def get_revenue_kota(tahun: list[int] | None = None,
-                     kategori: list[str] | None = None,
-                     saluran: list[str] | None = None) -> pd.DataFrame:
-    where, params = _build_where(tahun, kategori, None, saluran)
-    sql = f"""
-        SELECT dpl.kota,
-               SUM(fp.total_harga)         AS revenue,
-               COUNT(*)                    AS transaksi
-        FROM fact_penjualan fp
-        JOIN dim_tanggal   dt  ON dt.tanggal_key    = fp.tanggal_key
-        JOIN dim_produk    dp  ON dp.produk_key     = fp.produk_key
-        JOIN dim_pelanggan dpl ON dpl.pelanggan_key = fp.pelanggan_key
-        JOIN dim_saluran   ds  ON ds.saluran_key    = fp.saluran_key
-        {where}
-        GROUP BY dpl.kota
-        ORDER BY revenue DESC
-    """
-    return _query(sql, params)
-
-
-@st.cache_data(ttl=600)
-def get_insight_data() -> pd.DataFrame:
-    """Angka untuk panel Insight Bisnis — tidak difilter, selalu seluruh data."""
-    return _query("SELECT * FROM vw_insight_data")
-
-
-@st.cache_data(ttl=600)
-def get_filter_options() -> dict:
-    """Daftar nilai unik untuk widget slicer."""
-    tahun    = _query("SELECT DISTINCT tahun    FROM dim_tanggal   ORDER BY tahun")
-    kategori = _query("SELECT DISTINCT kategori FROM dim_produk    ORDER BY kategori")
-    kota     = _query("SELECT DISTINCT kota     FROM dim_pelanggan ORDER BY kota")
-    saluran  = _query("SELECT DISTINCT saluran  FROM dim_saluran   ORDER BY saluran")
+def get_filter_options() -> dict[str, list[Any]]:
+    months = _query("SELECT DISTINCT bulan FROM vw_shipment_detail ORDER BY bulan")
+    countries = _query("SELECT DISTINCT destination_country FROM vw_shipment_detail ORDER BY destination_country")
+    categories = _query("SELECT DISTINCT category FROM vw_shipment_detail ORDER BY category")
+    statuses = _query("SELECT DISTINCT status FROM vw_shipment_detail ORDER BY status")
+    vessels = _query("SELECT DISTINCT vessel_name FROM vw_shipment_detail ORDER BY vessel_name")
     return {
-        "tahun":    tahun["tahun"].tolist(),
-        "kategori": kategori["kategori"].tolist(),
-        "kota":     kota["kota"].tolist(),
-        "saluran":  saluran["saluran"].tolist(),
+        "months": months["bulan"].astype(int).tolist(),
+        "countries": countries["destination_country"].dropna().tolist(),
+        "categories": categories["category"].dropna().tolist(),
+        "statuses": statuses["status"].dropna().tolist(),
+        "vessels": vessels["vessel_name"].dropna().tolist(),
     }
 
 
-# ---------------------------------------------------------------------------
-# Helper: bangun klausa WHERE dari filter
-# ---------------------------------------------------------------------------
-def _build_where(
-    tahun:    list[int] | None,
-    kategori: list[str] | None,
-    kota:     list[str] | None,
-    saluran:  list[str] | None,
-) -> tuple[str, dict]:
-    """
-    Bangun klausa WHERE dan dict params untuk query parametrik.
-    Menggunakan ANY(:array) agar tetap bind params, bukan f-string nilai.
-    """
-    conditions = []
-    params: dict = {}
+@st.cache_data(ttl=600)
+def get_kpis(filters: dict[str, list[Any]]) -> pd.DataFrame:
+    where, params = _filters(filters)
+    return _query(f"""
+        SELECT COUNT(*) AS shipment_count,
+               COALESCE(SUM(d.qty_ton), 0) AS total_qty_ton,
+               COALESCE(SUM(d.total_nilai), 0) AS total_nilai,
+               ROUND(100.0 * COUNT(*) FILTER (WHERE d.is_ontime IS TRUE) /
+                     NULLIF(COUNT(*) FILTER (WHERE d.is_ontime IS NOT NULL), 0), 2) AS ontime_rate_pct,
+               ROUND(AVG(d.delay_hari) FILTER (WHERE d.delay_hari IS NOT NULL), 2) AS avg_delay_days
+        FROM vw_shipment_detail d {where}
+    """, params)
 
-    if tahun:
-        conditions.append("dt.tahun = ANY(:tahun)")
-        params["tahun"] = tahun
 
-    if kategori:
-        conditions.append("dp.kategori = ANY(:kategori)")
-        params["kategori"] = kategori
+@st.cache_data(ttl=600)
+def get_monthly(filters: dict[str, list[Any]]) -> pd.DataFrame:
+    where, params = _filters(filters)
+    return _query(f"""
+        SELECT d.tahun, d.bulan, d.nama_bulan, COUNT(*) AS shipment_count,
+               SUM(d.qty_ton) AS qty_ton, SUM(d.total_nilai) AS total_nilai,
+               ROUND(AVG(d.delay_hari) FILTER (WHERE d.delay_hari IS NOT NULL), 2) AS avg_delay_days
+        FROM vw_shipment_detail d {where}
+        GROUP BY d.tahun, d.bulan, d.nama_bulan ORDER BY d.tahun, d.bulan
+    """, params)
 
-    if kota:
-        conditions.append("dpl.kota = ANY(:kota)")
-        params["kota"] = kota
 
-    if saluran:
-        conditions.append("ds.saluran = ANY(:saluran)")
-        params["saluran"] = saluran
+@st.cache_data(ttl=600)
+def get_destinations(filters: dict[str, list[Any]]) -> pd.DataFrame:
+    where, params = _filters(filters)
+    return _query(f"""
+        SELECT d.destination_country, COUNT(*) AS shipment_count,
+               SUM(d.qty_ton) AS qty_ton, SUM(d.total_nilai) AS total_nilai
+        FROM vw_shipment_detail d {where}
+        GROUP BY d.destination_country ORDER BY qty_ton DESC
+    """, params)
 
-    where = ("WHERE " + " AND ".join(conditions)) if conditions else ""
-    return where, params
+
+@st.cache_data(ttl=600)
+def get_categories(filters: dict[str, list[Any]]) -> pd.DataFrame:
+    where, params = _filters(filters)
+    return _query(f"""
+        SELECT d.category, SUM(d.qty_ton) AS qty_ton, SUM(d.total_nilai) AS total_nilai,
+               COUNT(*) AS shipment_count
+        FROM vw_shipment_detail d {where}
+        GROUP BY d.category ORDER BY qty_ton DESC
+    """, params)
+
+
+@st.cache_data(ttl=600)
+def get_products(filters: dict[str, list[Any]], limit: int = 12) -> pd.DataFrame:
+    where, params = _filters(filters)
+    params["row_limit"] = limit
+    return _query(f"""
+        SELECT d.category, d.product_name, SUM(d.qty_ton) AS qty_ton,
+               SUM(d.total_nilai) AS total_nilai, COUNT(*) AS shipment_count
+        FROM vw_shipment_detail d {where}
+        GROUP BY d.category, d.product_name
+        ORDER BY qty_ton DESC LIMIT :row_limit
+    """, params)
+
+
+@st.cache_data(ttl=600)
+def get_statuses(filters: dict[str, list[Any]]) -> pd.DataFrame:
+    where, params = _filters(filters)
+    return _query(f"""
+        SELECT d.status, COUNT(*) AS shipment_count
+        FROM vw_shipment_detail d {where}
+        GROUP BY d.status ORDER BY shipment_count DESC
+    """, params)
+
+
+@st.cache_data(ttl=600)
+def get_vessels(filters: dict[str, list[Any]]) -> pd.DataFrame:
+    where, params = _filters(filters)
+    return _query(f"""
+        SELECT d.vessel_name, COUNT(*) AS shipment_count,
+               ROUND(AVG(d.delay_hari) FILTER (WHERE d.delay_hari IS NOT NULL), 2) AS avg_delay_days,
+               ROUND(100.0 * COUNT(*) FILTER (WHERE d.is_ontime IS TRUE) /
+                     NULLIF(COUNT(*) FILTER (WHERE d.is_ontime IS NOT NULL), 0), 2) AS ontime_rate_pct
+        FROM vw_shipment_detail d {where}
+        GROUP BY d.vessel_name ORDER BY avg_delay_days DESC NULLS LAST
+    """, params)
+
+
+@st.cache_data(ttl=600)
+def get_route_heatmap(filters: dict[str, list[Any]]) -> pd.DataFrame:
+    where, params = _filters(filters)
+    return _query(f"""
+        SELECT d.origin_city, d.destination_country,
+               ROUND(AVG(d.delay_hari) FILTER (WHERE d.delay_hari IS NOT NULL), 2) AS avg_delay_days,
+               COUNT(*) FILTER (WHERE d.delay_hari IS NOT NULL) AS completed_shipments
+        FROM vw_shipment_detail d {where}
+        GROUP BY d.origin_city, d.destination_country
+    """, params)
+
+
+@st.cache_data(ttl=600)
+def get_insights(filters: dict[str, list[Any]]) -> dict[str, pd.DataFrame]:
+    where, params = _filters(filters)
+    route_where = f"{where} AND d.delay_hari IS NOT NULL" if where else "WHERE d.delay_hari IS NOT NULL"
+    destination = _query(f"""
+        SELECT destination_country, SUM(qty_ton) AS qty_ton,
+               ROUND(100.0 * SUM(qty_ton) / NULLIF(SUM(SUM(qty_ton)) OVER (), 0), 2) AS volume_share_pct
+        FROM vw_shipment_detail d {where}
+        GROUP BY destination_country ORDER BY qty_ton DESC LIMIT 1
+    """, params)
+    category = _query(f"""
+        SELECT category, SUM(qty_ton) AS qty_ton,
+               ROUND(100.0 * SUM(qty_ton) / NULLIF(SUM(SUM(qty_ton)) OVER (), 0), 2) AS volume_share_pct
+        FROM vw_shipment_detail d {where}
+        GROUP BY category ORDER BY qty_ton DESC LIMIT 1
+    """, params)
+    route = _query(f"""
+        SELECT origin_city, destination_country, AVG(delay_hari) AS avg_delay_days,
+               COUNT(*) AS shipment_count
+         FROM vw_shipment_detail d {route_where}
+        GROUP BY origin_city, destination_country HAVING COUNT(*) >= 2
+        ORDER BY avg_delay_days DESC LIMIT 1
+    """, params)
+    return {"destination": destination, "category": category, "route": route}
+
+
+@st.cache_data(ttl=600)
+def get_detail(filters: dict[str, list[Any]], limit: int = 30) -> pd.DataFrame:
+    where, params = _filters(filters)
+    params["row_limit"] = limit
+    return _query(f"""
+        SELECT shipment_id, shipment_date, customer_name, product_name, category,
+               qty_ton, unit_price, total_nilai, vessel_name, origin_port,
+               destination_port, destination_country, status, delay_hari
+        FROM vw_shipment_detail d {where}
+        ORDER BY shipment_date DESC, shipment_id LIMIT :row_limit
+    """, params)
+
+
+@st.cache_data(ttl=600)
+def get_model_counts() -> pd.DataFrame:
+    return _query("""
+        SELECT 'clean_data' AS table_name, COUNT(*) AS row_count FROM clean_data
+        UNION ALL SELECT 'fact_shipment', COUNT(*) FROM fact_shipment
+        UNION ALL SELECT 'dim_date', COUNT(*) FROM dim_date
+        UNION ALL SELECT 'dim_customer', COUNT(*) FROM dim_customer
+        UNION ALL SELECT 'dim_product', COUNT(*) FROM dim_product
+        UNION ALL SELECT 'dim_vessel', COUNT(*) FROM dim_vessel
+        UNION ALL SELECT 'dim_origin_port', COUNT(*) FROM dim_origin_port
+        UNION ALL SELECT 'dim_destination_port', COUNT(*) FROM dim_destination_port
+        UNION ALL SELECT 'dim_status', COUNT(*) FROM dim_status
+        UNION ALL SELECT 'dim_packaging', COUNT(*) FROM dim_packaging
+        ORDER BY table_name
+    """)

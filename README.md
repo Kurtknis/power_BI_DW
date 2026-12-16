@@ -1,170 +1,112 @@
-# Data Warehouse — Toko Maju (SIF307)
+# Data Warehouse Ekspor-Impor MSC
 
-**Studi kasus:** Penjualan retail fashion "Toko Maju", Tangerang Selatan  
-**Penulis:** [Nama] — [NIM] — [Kelas]  
-**Periode data:** 2023-01-01 s.d. 2024-12-31
+**Studi kasus:** Pengiriman ekspor-impor MSC dari pelabuhan Indonesia, semester I 2026
 
----
+**Penulis:** Muhammad Raihan Akbar, 2025081051, Sistem Informasi UPJ, kelas SIF-A/B
 
-## Prasyarat
+**Mata kuliah:** SIF307 Data Warehouse, Dr. Cahyono Budy Santoso
 
-- Python 3.11+ (virtual env di `.venv/`)
-- PostgreSQL 16 (instance lokal **atau** Docker)
-- `pip install -r requirements.txt`
-- Google Chrome atau Chromium (untuk capture screenshot otomatis, opsional)
+Pipeline ini membersihkan CSV sumber dengan Python vectorized, memuat satu tabel `clean_data`, membentuk dimensi/fakta murni dengan SQL, lalu menyajikan VIEW read-only ke Streamlit. Nominal `unit_price` tidak menyertakan mata uang; `total_nilai` karena itu bersifat indikatif dan bukan klaim nilai IDR/USD.
 
----
+## Prasyarat dan Konfigurasi
 
-## Setup Cepat
+- Python 3.11 atau lebih baru
+- PostgreSQL 16 pada instance lokal yang sudah dipakai proyek
+- `.env` dengan `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DB`, `POSTGRES_USER`, dan `POSTGRES_PASSWORD`
+- Chromium/Chrome untuk capture screenshot
 
-### A. Jika menggunakan PostgreSQL lokal (tanpa Docker)
+Buat virtual environment, pasang paket, dan salin template konfigurasi bila `.env` belum ada:
 
 ```bash
-# 1. Buat virtual env dan install dependensi
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-
-# 2. Buat instance PostgreSQL milik user (port 5433) — jalankan sekali
-mkdir -p ~/pgdata_dw ~/pgrun
-/usr/lib/postgresql/16/bin/initdb -D ~/pgdata_dw -U dwuser --auth=trust
-echo "unix_socket_directories = '$HOME/pgrun'" >> ~/pgdata_dw/postgresql.conf
-/usr/lib/postgresql/16/bin/pg_ctl -D ~/pgdata_dw -l ~/pgdata_dw/pg.log -o "-p 5433" start
-
-# Buat database
-psql -h 127.0.0.1 -p 5433 -U dwuser -d postgres -c "CREATE DATABASE datawarehouse OWNER dwuser;"
-
-# 3. Salin dan sesuaikan .env
 cp .env.example .env
-# Pastikan POSTGRES_PORT=5433 dan POSTGRES_PASSWORD kosong
 ```
 
-### B. Jika menggunakan Docker
+Sesuaikan `.env` dengan instance PostgreSQL. Di lingkungan proyek ini cluster lokal berada di `~/pgdata_dw` dan port `5433`; password tidak disimpan di repo. Untuk menjalankan cluster yang sudah ada jika berhenti:
 
 ```bash
-cp .env.example .env   # sesuaikan kredensial
-docker compose up -d
-# Tunggu container healthy, lalu lanjut ke langkah pipeline di bawah
-# Gunakan POSTGRES_PORT=5432 di .env jika pakai Docker default
+set -a
+source .env
+set +a
+/usr/lib/postgresql/16/bin/pg_ctl -D ~/pgdata_dw -l ~/pgdata_dw/pg.log -o "-p $POSTGRES_PORT" start
 ```
 
----
+## Urutan Eksekusi
 
-## Urutan Jalankan Pipeline
+Jalankan semua perintah dari root repo. Pastikan database dan role pada `.env` sudah tersedia.
+Di terminal yang sama, ekspor konfigurasi sebelum menjalankan perintah database:
 
 ```bash
-# 1. Generate raw data (~5.000 baris kotor)
-.venv/bin/python src/generate_raw.py
-# Output: data/raw/transaksi_raw.csv
+set -a
+source .env
+set +a
 
-# 2. Profiling data kotor
-.venv/bin/python src/profile_raw.py
-# Output: logs/raw_profile.txt
+# 0. Profiling audit data sumber
+.venv/bin/python src/audit_msc_raw.py
 
-# 3. ETL → clean_data di PostgreSQL
+# 1. ETL membuat ulang clean_data dengan DDL eksplisit sql/01_clean_data_ddl.sql
 .venv/bin/python src/etl.py
-# Output: tabel clean_data, logs/etl_report.txt
 
-# 4. Bangun warehouse (dimensi, fakta, constraint)
-psql -h 127.0.0.1 -p 5433 -U dwuser -d datawarehouse \
-  -f sql/02_dimensions.sql \
-  -f sql/03_fact.sql \
-  -f sql/04_constraints.sql
+# 2. Dimensi, fakta, foreign keys, checks, dan indeks
+psql -v ON_ERROR_STOP=1 -h "$POSTGRES_HOST" -p "$POSTGRES_PORT" -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
+  -f sql/02_dimensions.sql -f sql/03_fact.sql -f sql/04_constraints.sql
 
-# 5. Validasi integritas warehouse
-psql -h 127.0.0.1 -p 5433 -U dwuser -d datawarehouse \
+# 3. Validasi, analisis, lalu VIEW dashboard
+psql -v ON_ERROR_STOP=1 -h "$POSTGRES_HOST" -p "$POSTGRES_PORT" -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
   -f sql/05_validation.sql 2>&1 | tee logs/sql_warehouse.log
-# Semua pelanggaran harus = 0
+psql -v ON_ERROR_STOP=1 -h "$POSTGRES_HOST" -p "$POSTGRES_PORT" -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
+  -f sql/06_analysis_queries.sql 2>&1 | tee logs/sql_analysis.log
+psql -v ON_ERROR_STOP=1 -h "$POSTGRES_HOST" -p "$POSTGRES_PORT" -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
+  -f sql/07_dashboard_views.sql
 
-# 6. Query analitik
-psql -h 127.0.0.1 -p 5433 -U dwuser -d datawarehouse \
-  -f sql/06_analysis_queries.sql > logs/sql_analysis.log 2>&1
+# 4. Audit KPI langsung terhadap clean_data dan fakta
+.venv/bin/python scripts/check_dashboard_kpis.py
 
-# 7. Jalankan dashboard web
-streamlit run dashboard/app.py
-# Buka browser: http://localhost:8501
+# 5. Benchmark vectorized vs loop/apply
+.venv/bin/python scripts/benchmark_vectorization.py
 
-# 8. Capture screenshot dashboard (opsional, butuh Chrome/Chromium)
-# Di terminal lain (saat dashboard sudah berjalan):
-python scripts/capture_dashboard.py
-# Output: docs/screenshots/D1_*.png ... D10_*.png
+# 6. Dashboard
+.venv/bin/streamlit run dashboard/app.py
 ```
 
----
+Buka `http://localhost:8501`. Setelah dashboard aktif, dari terminal lain jalankan:
 
-## Hasil Final Check (dari DB kosong)
-
-| Langkah | Status | Angka Kunci |
-|---|---|---|
-| generate_raw.py | ✓ | 4.880 baris, 11 kolom |
-| profile_raw.py | ✓ | Profil tersimpan di logs/ |
-| etl.py | ✓ | 4.260 baris dimuat, 620 dibuang (12,7%) |
-| 02_dimensions.sql | ✓ | dim_tanggal 731, dim_produk 22, dim_pelanggan 4.125, dim_saluran 15 |
-| 03_fact.sql | ✓ | fact_penjualan 4.260 baris |
-| 04_constraints.sql | ✓ | 4 FK + 2 CHECK + 9 index |
-| 05_validation.sql | ✓ | 9/9 validasi lulus, semua pelanggaran = 0 |
-| 06_analysis_queries.sql | ✓ | 10 query, 243 baris output |
-
-**Total revenue tersimpan:** Rp 3.366.404.000
-
----
-
-## Struktur Folder
-
-```
-.
-├── docker-compose.yml      # Postgres via Docker (opsional)
-├── .env.example            # Template konfigurasi
-├── requirements.txt        # Python dependencies
-├── README.md
-├── data/raw/
-│   └── transaksi_raw.csv   # 4.880 baris data kotor (sintetis, seed=42)
-├── src/
-│   ├── generate_raw.py     # Generator dataset sintetis
-│   ├── profile_raw.py      # Profiling data kotor
-│   ├── etl.py              # ETL → clean_data
-│   └── setup_db.py         # Helper inisialisasi DB (opsional)
-├── sql/
-│   ├── 01_clean_data_ddl.sql  # DDL clean_data (referensi)
-│   ├── 02_dimensions.sql      # 4 tabel dimensi
-│   ├── 03_fact.sql            # fact_penjualan
-│   ├── 04_constraints.sql     # FK, CHECK, index
-│   ├── 05_validation.sql      # 9 query validasi
-│   ├── 06_analysis_queries.sql # 10 query analitik
-│   └── 07_dashboard_views.sql  # 10 VIEW untuk dashboard
-├── dashboard/
-│   ├── app.py              # Streamlit app (layout utama)
-│   ├── data.py             # Koneksi + fungsi query + cache
-│   └── theme.py            # Palet warna, template Plotly, CSS
-├── scripts/
-│   └── capture_dashboard.py # Playwright screenshot otomatis
-├── powerbi/
-│   ├── measures.dax           # 10 DAX measures (untuk Windows)
-│   └── dashboard_spec.md      # Spec dashboard Power BI
-├── docs/
-│   ├── data_dictionary.md     # Semua tabel, kolom, tipe, constraint
-│   ├── star_schema.mmd        # Diagram Mermaid (ER)
-│   ├── report_notes.md        # Bahan narasi BAB I–VII
-│   ├── dashboard_alt.md       # Arsitektur Streamlit + pemetaan SQL→DAX
-│   ├── screenshot_checklist.md # Checklist screenshot
-│   └── screenshots/           # Screenshot dashboard (D1–D10, otomatis)
-└── logs/
-    ├── raw_profile.txt         # Profil data kotor
-    ├── etl_report.txt          # Ringkasan langkah cleansing
-    ├── sql_warehouse.log       # Output validasi warehouse
-    ├── sql_analysis.log        # Output 10 query analitik
-    └── dashboard_check.txt     # Verifikasi angka KPI dashboard
+```bash
+.venv/bin/python scripts/capture_dashboard.py
 ```
 
----
+Semua konfigurasi koneksi dashboard dibaca dari `.env`. Pipeline tidak membuat database baru dan tidak mengganti host/port yang telah dipilih.
 
-## Yang Masih Dikerjakan Manual
+## Verifikasi Run Terakhir
 
-| Pekerjaan | File Panduan | Keterangan |
-|---|---|---|
-| Screenshot A1–C6 (raw data, ETL, SQL) | `docs/screenshot_checklist.md` Bagian A–C | Ambil manual dari terminal / VS Code |
-| Power BI `.pbix` (jika dosen mewajibkan) | `powerbi/dashboard_spec.md` + `powerbi/measures.dax` | Hanya bisa di Windows; spec sudah lengkap |
-| Tulis laporan PDF | `docs/report_notes.md` | Bahan narasi BAB I–VII sudah tersedia |
-| Upload Google Drive | — | Setelah laporan selesai |
+Dari eksekusi nyata pada database proyek:
 
-> Dashboard web (Streamlit) sudah berjalan di Linux — jalankan `streamlit run dashboard/app.py`
-> dan screenshot otomatis via `python scripts/capture_dashboard.py`.
+- Raw: 306 baris, 28 kolom, CRLF; 6 duplikat identik dan 300 ID unik.
+- ETL: 271 baris clean, 29 reject, 6 duplikat identik; rekonsiliasi `306 = 271 + 29 + 6` lolos. Total drop 11,44%, sehingga peringatan ambang 5% muncul.
+- Clean dan fakta sama-sama 271 baris; shipment ID unik; orphan FK dan FK NULL masing-masing 0.
+- `SUM(qty_ton)` sama: 283.394,130 ton. `SUM(total_nilai)` sama: 11.869.664.776 satuan nominal sumber (mata uang tidak diketahui).
+- Rentang `shipment_date`: 2026-01-01 sampai 2026-06-28. Validasi ETL mengonfirmasi tidak ada measure invalid atau kolom wajib kosong di `clean_data`.
+
+Detail run disimpan di `logs/`. Untuk hasil terperinci, termasuk penolakan dan peringatan tanggal, lihat `logs/raw_profile.txt`, `logs/etl_report.txt`, `logs/rejected_rows.csv`, dan log SQL.
+
+## Struktur Repo
+
+- `data_kotor_ekspor_impor_msc.csv`: satu-satunya CSV sumber.
+- `src/audit_msc_raw.py`: profiling Tahap 0.
+- `src/etl.py`: extract, transform, validate, COPY ke `clean_data`.
+- `sql/01_clean_data_ddl.sql`–`07_dashboard_views.sql`: clean table, warehouse, validasi, analisis, dan VIEW.
+- `dashboard/`: Streamlit, query parametrik, dan tema Plotly.
+- `scripts/`: benchmark, audit KPI, dan screenshot Playwright.
+- `docs/`: kamus data, skema, narasi, insight, dan checklist screenshot.
+- `powerbi/`: spesifikasi cadangan Power BI dan pemetaan DAX.
+- `logs/`: profil raw, laporan ETL, baris reject, verifikasi SQL/dashboard, benchmark.
+
+## Pekerjaan Manual
+
+- Pastikan kelas SIF-A atau SIF-B pada identitas laporan.
+- Tinjau asumsi harga dan mata uang dengan dosen/sumber data.
+- Power BI Desktop tidak tersedia di Linux Mint; Streamlit menjadi alternatif dan perlu konfirmasi dosen. Spesifikasi Power BI disimpan di `powerbi/` bila file `.pbix` diwajibkan.
+- Tinjau dan masukkan screenshot yang dihasilkan ke laporan PDF, lalu unggah PDF ke Google Drive dengan akses Anyone-with-link Viewer.
+
+Dokumentasi arsitektur menyeluruh tersedia di `documentation.md` setelah seluruh tahap dan final check selesai.

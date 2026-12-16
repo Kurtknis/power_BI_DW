@@ -1,119 +1,138 @@
--- =============================================================================
--- 02_dimensions.sql
--- Membuat dan mengisi 4 tabel dimensi:
---   dim_tanggal   — dimensi kalender lengkap (surrogate key integer YYYYMMDD)
---   dim_produk    — dimensi produk & kategori
---   dim_pelanggan — dimensi pelanggan berdasarkan nama + kota
---   dim_saluran   — dimensi saluran & metode pembayaran
---
--- Idempotent: DROP ... IF EXISTS sebelum CREATE.
--- Semua tabel menggunakan surrogate key (SERIAL) + kolom business key terpisah.
--- =============================================================================
+-- Dimensi MSC; grain fakta: satu baris per shipment_id setelah cleansing.
+-- Semua nama bulan/hari ditetapkan eksplisit dalam Bahasa Indonesia.
 
--- ---------------------------------------------------------------------------
--- dim_tanggal
--- ---------------------------------------------------------------------------
-DROP TABLE IF EXISTS dim_tanggal CASCADE;
+DROP TABLE IF EXISTS fact_shipment CASCADE;
+DROP TABLE IF EXISTS dim_date CASCADE;
+DROP TABLE IF EXISTS dim_customer CASCADE;
+DROP TABLE IF EXISTS dim_product CASCADE;
+DROP TABLE IF EXISTS dim_vessel CASCADE;
+DROP TABLE IF EXISTS dim_origin_port CASCADE;
+DROP TABLE IF EXISTS dim_destination_port CASCADE;
+DROP TABLE IF EXISTS dim_status CASCADE;
+DROP TABLE IF EXISTS dim_packaging CASCADE;
 
-CREATE TABLE dim_tanggal (
-    tanggal_key     INTEGER         PRIMARY KEY,  -- format YYYYMMDD, ex: 20230115
-    tanggal         DATE            NOT NULL UNIQUE,
-    hari            SMALLINT        NOT NULL,     -- 1–31
-    bulan           SMALLINT        NOT NULL,     -- 1–12
-    nama_bulan      VARCHAR(15)     NOT NULL,
-    kuartal         SMALLINT        NOT NULL,     -- 1–4
-    tahun           SMALLINT        NOT NULL,
-    nama_hari       VARCHAR(10)     NOT NULL,     -- Senin–Minggu (id)
-    is_weekend      BOOLEAN         NOT NULL,
-    minggu_tahun    SMALLINT        NOT NULL      -- ISO week number 1–53
+CREATE TABLE dim_date (
+    date_key INTEGER PRIMARY KEY,
+    tanggal DATE UNIQUE,
+    hari SMALLINT NOT NULL,
+    bulan SMALLINT NOT NULL,
+    nama_bulan VARCHAR(15) NOT NULL,
+    kuartal SMALLINT NOT NULL,
+    tahun SMALLINT NOT NULL,
+    nama_hari VARCHAR(15) NOT NULL,
+    is_weekend BOOLEAN NOT NULL
 );
 
-COMMENT ON TABLE dim_tanggal IS 'Dimensi kalender; grain = satu hari; surrogate key = YYYYMMDD integer';
+INSERT INTO dim_date (date_key, tanggal, hari, bulan, nama_bulan, kuartal, tahun, nama_hari, is_weekend)
+VALUES (0, NULL, 0, 0, 'Tidak Diketahui', 0, 0, 'Tidak Diketahui', FALSE);
 
--- Generate semua hari dalam rentang data 2023-01-01 s.d. 2024-12-31
-INSERT INTO dim_tanggal
-    (tanggal_key, tanggal, hari, bulan, nama_bulan, kuartal, tahun,
-     nama_hari, is_weekend, minggu_tahun)
+WITH all_dates AS (
+    SELECT shipment_date AS date_value FROM clean_data
+    UNION ALL SELECT etd FROM clean_data
+    UNION ALL SELECT eta FROM clean_data
+    UNION ALL SELECT docking_date FROM clean_data WHERE docking_date IS NOT NULL
+), bounds AS (
+    SELECT
+        DATE_TRUNC('year', COALESCE(MIN(date_value), DATE '2026-01-01'))::date AS start_date,
+        (DATE_TRUNC('year', COALESCE(MAX(date_value), DATE '2026-12-31')) + INTERVAL '1 year - 1 day')::date AS end_date
+    FROM all_dates
+)
+INSERT INTO dim_date (date_key, tanggal, hari, bulan, nama_bulan, kuartal, tahun, nama_hari, is_weekend)
 SELECT
-    TO_CHAR(d, 'YYYYMMDD')::INTEGER          AS tanggal_key,
-    d::DATE                                  AS tanggal,
-    EXTRACT(DAY   FROM d)::SMALLINT          AS hari,
-    EXTRACT(MONTH FROM d)::SMALLINT          AS bulan,
-    TO_CHAR(d, 'TMMonth')                    AS nama_bulan,
-    EXTRACT(QUARTER FROM d)::SMALLINT        AS kuartal,
-    EXTRACT(YEAR  FROM d)::SMALLINT          AS tahun,
-    CASE EXTRACT(ISODOW FROM d)
-        WHEN 1 THEN 'Senin'
-        WHEN 2 THEN 'Selasa'
-        WHEN 3 THEN 'Rabu'
-        WHEN 4 THEN 'Kamis'
-        WHEN 5 THEN 'Jumat'
-        WHEN 6 THEN 'Sabtu'
-        WHEN 7 THEN 'Minggu'
-    END                                      AS nama_hari,
-    EXTRACT(ISODOW FROM d) IN (6, 7)         AS is_weekend,
-    EXTRACT(WEEK FROM d)::SMALLINT           AS minggu_tahun
-FROM generate_series(
-    '2023-01-01'::DATE,
-    '2024-12-31'::DATE,
-    '1 day'::INTERVAL
-) AS gs(d);
+    TO_CHAR(calendar_date, 'YYYYMMDD')::integer,
+    calendar_date,
+    EXTRACT(DAY FROM calendar_date)::smallint,
+    EXTRACT(MONTH FROM calendar_date)::smallint,
+    CASE EXTRACT(MONTH FROM calendar_date)
+        WHEN 1 THEN 'Januari' WHEN 2 THEN 'Februari' WHEN 3 THEN 'Maret'
+        WHEN 4 THEN 'April' WHEN 5 THEN 'Mei' WHEN 6 THEN 'Juni'
+        WHEN 7 THEN 'Juli' WHEN 8 THEN 'Agustus' WHEN 9 THEN 'September'
+        WHEN 10 THEN 'Oktober' WHEN 11 THEN 'November' WHEN 12 THEN 'Desember'
+    END,
+    EXTRACT(QUARTER FROM calendar_date)::smallint,
+    EXTRACT(YEAR FROM calendar_date)::smallint,
+    CASE EXTRACT(ISODOW FROM calendar_date)
+        WHEN 1 THEN 'Senin' WHEN 2 THEN 'Selasa' WHEN 3 THEN 'Rabu'
+        WHEN 4 THEN 'Kamis' WHEN 5 THEN 'Jumat' WHEN 6 THEN 'Sabtu' WHEN 7 THEN 'Minggu'
+    END,
+    EXTRACT(ISODOW FROM calendar_date) IN (6, 7)
+FROM bounds
+CROSS JOIN LATERAL GENERATE_SERIES(start_date, end_date, INTERVAL '1 day') AS calendar(calendar_date);
 
--- ---------------------------------------------------------------------------
--- dim_produk
--- ---------------------------------------------------------------------------
-DROP TABLE IF EXISTS dim_produk CASCADE;
-
-CREATE TABLE dim_produk (
-    produk_key      SERIAL          PRIMARY KEY,
-    nama_produk     VARCHAR(100)    NOT NULL,
-    kategori        VARCHAR(50)     NOT NULL,
-    UNIQUE (nama_produk, kategori)
+CREATE TABLE dim_customer (
+    customer_key BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    customer_id VARCHAR(40) NOT NULL UNIQUE,
+    customer_name VARCHAR(160) NOT NULL
 );
+INSERT INTO dim_customer (customer_id, customer_name) VALUES ('UNKNOWN', 'Tidak Diketahui');
+INSERT INTO dim_customer (customer_id, customer_name)
+SELECT customer_id, MIN(customer_name)
+FROM clean_data GROUP BY customer_id
+ON CONFLICT (customer_id) DO UPDATE SET customer_name = EXCLUDED.customer_name;
 
-COMMENT ON TABLE dim_produk IS 'Dimensi produk; grain = kombinasi unik nama_produk + kategori';
-
-INSERT INTO dim_produk (nama_produk, kategori)
-SELECT DISTINCT nama_produk, kategori
-FROM   clean_data
-ORDER  BY kategori, nama_produk;
-
--- ---------------------------------------------------------------------------
--- dim_pelanggan
--- ---------------------------------------------------------------------------
-DROP TABLE IF EXISTS dim_pelanggan CASCADE;
-
-CREATE TABLE dim_pelanggan (
-    pelanggan_key   SERIAL          PRIMARY KEY,
-    nama_pelanggan  VARCHAR(150)    NOT NULL,
-    kota            VARCHAR(60)     NOT NULL,
-    UNIQUE (nama_pelanggan, kota)
+CREATE TABLE dim_product (
+    product_key BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    product_id VARCHAR(40) NOT NULL UNIQUE,
+    product_name VARCHAR(160) NOT NULL,
+    category VARCHAR(60) NOT NULL
 );
+INSERT INTO dim_product (product_id, product_name, category)
+VALUES ('UNKNOWN', 'Tidak Diketahui', 'Tidak Diketahui');
+INSERT INTO dim_product (product_id, product_name, category)
+SELECT product_id, MIN(product_name), MIN(category)
+FROM clean_data GROUP BY product_id
+ON CONFLICT (product_id) DO UPDATE
+SET product_name = EXCLUDED.product_name, category = EXCLUDED.category;
 
-COMMENT ON TABLE dim_pelanggan IS 'Dimensi pelanggan; grain = kombinasi unik nama + kota; "Tidak Diketahui" mewakili pelanggan anonim';
-
-INSERT INTO dim_pelanggan (nama_pelanggan, kota)
-SELECT DISTINCT
-    COALESCE(nama_pelanggan, 'Tidak Diketahui') AS nama_pelanggan,
-    kota
-FROM   clean_data
-ORDER  BY nama_pelanggan, kota;
-
--- ---------------------------------------------------------------------------
--- dim_saluran
--- ---------------------------------------------------------------------------
-DROP TABLE IF EXISTS dim_saluran CASCADE;
-
-CREATE TABLE dim_saluran (
-    saluran_key     SERIAL          PRIMARY KEY,
-    saluran         VARCHAR(20)     NOT NULL,
-    metode_bayar    VARCHAR(30)     NOT NULL,
-    UNIQUE (saluran, metode_bayar)
+CREATE TABLE dim_vessel (
+    vessel_key BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    vessel_id VARCHAR(40) NOT NULL UNIQUE,
+    vessel_name VARCHAR(120) NOT NULL,
+    shipping_line VARCHAR(120) NOT NULL
 );
+INSERT INTO dim_vessel (vessel_id, vessel_name, shipping_line)
+VALUES ('UNKNOWN', 'Tidak Diketahui', 'Mediterranean Shipping Company (MSC)');
+INSERT INTO dim_vessel (vessel_id, vessel_name, shipping_line)
+SELECT vessel_id, MIN(vessel_name), MIN(shipping_line)
+FROM clean_data GROUP BY vessel_id
+ON CONFLICT (vessel_id) DO UPDATE
+SET vessel_name = EXCLUDED.vessel_name, shipping_line = EXCLUDED.shipping_line;
 
-COMMENT ON TABLE dim_saluran IS 'Dimensi saluran penjualan; grain = kombinasi unik saluran + metode_bayar';
+CREATE TABLE dim_origin_port (
+    origin_port_key BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    origin_port VARCHAR(120) NOT NULL UNIQUE,
+    origin_city VARCHAR(100) NOT NULL
+);
+INSERT INTO dim_origin_port (origin_port, origin_city) VALUES ('Tidak Diketahui', 'Tidak Diketahui');
+INSERT INTO dim_origin_port (origin_port, origin_city)
+SELECT origin_port, MIN(origin_city)
+FROM clean_data GROUP BY origin_port
+ON CONFLICT (origin_port) DO UPDATE SET origin_city = EXCLUDED.origin_city;
 
-INSERT INTO dim_saluran (saluran, metode_bayar)
-SELECT DISTINCT saluran, metode_bayar
-FROM   clean_data
-ORDER  BY saluran, metode_bayar;
+CREATE TABLE dim_destination_port (
+    destination_port_key BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    destination_port VARCHAR(120) NOT NULL UNIQUE,
+    destination_country VARCHAR(100) NOT NULL
+);
+INSERT INTO dim_destination_port (destination_port, destination_country)
+VALUES ('Tidak Diketahui', 'Tidak Diketahui');
+INSERT INTO dim_destination_port (destination_port, destination_country)
+SELECT destination_port, MIN(destination_country)
+FROM clean_data GROUP BY destination_port
+ON CONFLICT (destination_port) DO UPDATE SET destination_country = EXCLUDED.destination_country;
+
+CREATE TABLE dim_status (
+    status_key BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    status VARCHAR(40) NOT NULL UNIQUE
+);
+INSERT INTO dim_status (status) VALUES ('Tidak Diketahui');
+INSERT INTO dim_status (status) SELECT DISTINCT status FROM clean_data
+ON CONFLICT (status) DO NOTHING;
+
+CREATE TABLE dim_packaging (
+    packaging_key BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+    packaging VARCHAR(60) NOT NULL UNIQUE
+);
+INSERT INTO dim_packaging (packaging) VALUES ('Tidak Diketahui');
+INSERT INTO dim_packaging (packaging) SELECT DISTINCT packaging FROM clean_data
+ON CONFLICT (packaging) DO NOTHING;

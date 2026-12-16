@@ -1,282 +1,97 @@
--- =============================================================================
--- 06_analysis_queries.sql
--- Query analitik terhadap warehouse Toko Maju.
--- Mencakup: JOIN multi-tabel, GROUP BY, HAVING, CTE, window function
---           (ranking dan running total).
--- Jalankan: psql ... -f sql/06_analysis_queries.sql | tee logs/sql_analysis.log
--- =============================================================================
+\echo 'Q1: Volume, nilai indikatif, dan on-time per bulan'
+SELECT d.tahun, d.bulan, d.nama_bulan, COUNT(*) AS shipments,
+       SUM(f.qty_ton) AS qty_ton, SUM(f.total_nilai) AS total_nilai,
+       ROUND(AVG(f.delay_hari) FILTER (WHERE f.delay_hari IS NOT NULL), 2) AS avg_delay_days
+FROM fact_shipment f JOIN dim_date d ON d.date_key = f.shipment_date_key
+GROUP BY d.tahun, d.bulan, d.nama_bulan ORDER BY d.tahun, d.bulan;
 
--- ---------------------------------------------------------------------------
--- Q1: Total revenue dan jumlah transaksi per bulan per tahun
---     Teknik: JOIN fact ↔ dim_tanggal, GROUP BY, ORDER BY
--- ---------------------------------------------------------------------------
-\echo ''
-\echo 'Q1: Revenue dan jumlah transaksi per bulan'
+\echo 'Q2: Kontribusi negara tujuan terhadap total nilai'
+SELECT p.destination_country, COUNT(*) AS shipments, SUM(f.total_nilai) AS total_nilai,
+       ROUND(100.0 * SUM(f.total_nilai) / NULLIF(SUM(SUM(f.total_nilai)) OVER (), 0), 2) AS contribution_pct
+FROM fact_shipment f JOIN dim_destination_port p ON p.destination_port_key = f.destination_port_key
+GROUP BY p.destination_country ORDER BY total_nilai DESC;
 
-SELECT
-    dt.tahun,
-    dt.bulan,
-    dt.nama_bulan,
-    COUNT(*)                        AS jumlah_transaksi,
-    SUM(fp.total_harga)             AS total_revenue,
-    ROUND(AVG(fp.total_harga), 0)   AS aov
-FROM fact_penjualan fp
-JOIN dim_tanggal dt ON dt.tanggal_key = fp.tanggal_key
-GROUP BY dt.tahun, dt.bulan, dt.nama_bulan
-ORDER BY dt.tahun, dt.bulan;
+\echo 'Q3: Sepuluh produk dengan volume ton terbesar'
+SELECT p.product_name, p.category, COUNT(*) AS shipments,
+       SUM(f.qty_ton) AS qty_ton, SUM(f.total_nilai) AS total_nilai
+FROM fact_shipment f JOIN dim_product p ON p.product_key = f.product_key
+GROUP BY p.product_name, p.category ORDER BY qty_ton DESC LIMIT 10;
 
--- ---------------------------------------------------------------------------
--- Q2: Revenue per kategori produk, urutkan tertinggi ke terendah
---     Teknik: JOIN fact ↔ dim_produk, GROUP BY, ORDER BY
--- ---------------------------------------------------------------------------
-\echo ''
-\echo 'Q2: Revenue per kategori produk'
+\echo 'Q4: Distribusi status dan keterlambatan'
+SELECT s.status, COUNT(*) AS shipments,
+       COUNT(*) FILTER (WHERE f.is_ontime) AS ontime_shipments,
+       ROUND(AVG(f.delay_hari) FILTER (WHERE f.delay_hari IS NOT NULL), 2) AS avg_delay_days,
+       MAX(f.delay_hari) AS max_delay_days
+FROM fact_shipment f JOIN dim_status s ON s.status_key = f.status_key
+GROUP BY s.status ORDER BY shipments DESC;
 
-SELECT
-    dp.kategori,
-    COUNT(*)                        AS jumlah_transaksi,
-    SUM(fp.qty)                     AS total_qty,
-    SUM(fp.total_harga)             AS total_revenue,
-    ROUND(AVG(fp.harga_satuan), 0)  AS avg_harga_satuan
-FROM fact_penjualan fp
-JOIN dim_produk dp ON dp.produk_key = fp.produk_key
-GROUP BY dp.kategori
-ORDER BY total_revenue DESC;
+\echo 'Q5: Rute dengan keterlambatan rata-rata tertinggi, minimal dua kedatangan'
+SELECT o.origin_port, d.destination_port, d.destination_country,
+       COUNT(*) FILTER (WHERE f.delay_hari IS NOT NULL) AS completed_shipments,
+       ROUND(AVG(f.delay_hari), 2) AS avg_delay_days
+FROM fact_shipment f
+JOIN dim_origin_port o ON o.origin_port_key = f.origin_port_key
+JOIN dim_destination_port d ON d.destination_port_key = f.destination_port_key
+WHERE f.delay_hari IS NOT NULL
+GROUP BY o.origin_port, d.destination_port, d.destination_country
+HAVING COUNT(*) >= 2 ORDER BY avg_delay_days DESC;
 
--- ---------------------------------------------------------------------------
--- Q3: Top-10 produk berdasarkan revenue
---     Teknik: JOIN, GROUP BY, ORDER BY, LIMIT
--- ---------------------------------------------------------------------------
-\echo ''
-\echo 'Q3: Top-10 produk berdasarkan revenue'
+\echo 'Q6: Performa keterlambatan per kapal'
+SELECT v.vessel_name, v.shipping_line, COUNT(*) AS shipments,
+       COUNT(*) FILTER (WHERE f.is_ontime IS TRUE) AS ontime_shipments,
+       ROUND(100.0 * COUNT(*) FILTER (WHERE f.is_ontime IS TRUE) /
+             NULLIF(COUNT(*) FILTER (WHERE f.is_ontime IS NOT NULL), 0), 2) AS ontime_pct,
+       ROUND(AVG(f.delay_hari) FILTER (WHERE f.delay_hari IS NOT NULL), 2) AS avg_delay_days
+FROM fact_shipment f JOIN dim_vessel v ON v.vessel_key = f.vessel_key
+GROUP BY v.vessel_name, v.shipping_line ORDER BY avg_delay_days DESC NULLS LAST;
 
-SELECT
-    dp.nama_produk,
-    dp.kategori,
-    COUNT(*)                AS jumlah_transaksi,
-    SUM(fp.qty)             AS total_qty,
-    SUM(fp.total_harga)     AS total_revenue
-FROM fact_penjualan fp
-JOIN dim_produk dp ON dp.produk_key = fp.produk_key
-GROUP BY dp.nama_produk, dp.kategori
-ORDER BY total_revenue DESC
-LIMIT 10;
-
--- ---------------------------------------------------------------------------
--- Q4: Kota dengan revenue di atas rata-rata (HAVING + subquery)
---     Teknik: JOIN, GROUP BY, HAVING
--- ---------------------------------------------------------------------------
-\echo ''
-\echo 'Q4: Kota dengan revenue di atas rata-rata'
-
-SELECT
-    dpl.kota,
-    COUNT(*)                AS jumlah_transaksi,
-    SUM(fp.total_harga)     AS total_revenue
-FROM fact_penjualan fp
-JOIN dim_pelanggan dpl ON dpl.pelanggan_key = fp.pelanggan_key
-GROUP BY dpl.kota
-HAVING SUM(fp.total_harga) > (
-    SELECT AVG(rev)
-    FROM (
-        SELECT SUM(total_harga) AS rev
-        FROM fact_penjualan fp2
-        JOIN dim_pelanggan dpl2 ON dpl2.pelanggan_key = fp2.pelanggan_key
-        GROUP BY dpl2.kota
-    ) sub
+\echo 'Q7: Perubahan nilai bulanan MoM dengan LAG'
+WITH monthly AS (
+    SELECT d.tahun, d.bulan, d.nama_bulan, SUM(f.total_nilai) AS total_nilai
+    FROM fact_shipment f JOIN dim_date d ON d.date_key = f.shipment_date_key
+    GROUP BY d.tahun, d.bulan, d.nama_bulan
+), changes AS (
+    SELECT *, LAG(total_nilai) OVER (ORDER BY tahun, bulan) AS prior_month_value
+    FROM monthly
 )
-ORDER BY total_revenue DESC;
+SELECT tahun, bulan, nama_bulan, total_nilai, prior_month_value,
+       ROUND(100.0 * (total_nilai - prior_month_value) / NULLIF(prior_month_value, 0), 2) AS mom_pct
+FROM changes ORDER BY tahun, bulan;
 
--- ---------------------------------------------------------------------------
--- Q5: Perbandingan revenue antar saluran penjualan per tahun
---     Teknik: JOIN, GROUP BY dua dimensi, ORDER BY
--- ---------------------------------------------------------------------------
-\echo ''
-\echo 'Q5: Revenue per saluran per tahun'
-
-SELECT
-    dt.tahun,
-    ds.saluran,
-    COUNT(*)                AS jumlah_transaksi,
-    SUM(fp.total_harga)     AS total_revenue,
-    ROUND(
-        SUM(fp.total_harga) * 100.0 /
-        SUM(SUM(fp.total_harga)) OVER (PARTITION BY dt.tahun),
-    2)                      AS pct_dari_tahun
-FROM fact_penjualan fp
-JOIN dim_tanggal  dt ON dt.tanggal_key   = fp.tanggal_key
-JOIN dim_saluran  ds ON ds.saluran_key   = fp.saluran_key
-GROUP BY dt.tahun, ds.saluran
-ORDER BY dt.tahun, total_revenue DESC;
-
--- ---------------------------------------------------------------------------
--- Q6: CTE — revenue bulanan 2023 vs 2024, hitung growth MoM %
---     Teknik: CTE, LAG window function, aritmatika persen
--- ---------------------------------------------------------------------------
-\echo ''
-\echo 'Q6: Revenue bulanan dengan growth MoM % (CTE + LAG)'
-
-WITH bulanan AS (
-    SELECT
-        dt.tahun,
-        dt.bulan,
-        dt.nama_bulan,
-        SUM(fp.total_harga) AS revenue
-    FROM fact_penjualan fp
-    JOIN dim_tanggal dt ON dt.tanggal_key = fp.tanggal_key
-    GROUP BY dt.tahun, dt.bulan, dt.nama_bulan
-),
-dengan_prev AS (
-    SELECT
-        tahun,
-        bulan,
-        nama_bulan,
-        revenue,
-        LAG(revenue) OVER (ORDER BY tahun, bulan) AS revenue_bulan_lalu
-    FROM bulanan
+\echo 'Q8: Ranking kategori berdasarkan volume ton'
+WITH category_volume AS (
+    SELECT p.category, SUM(f.qty_ton) AS qty_ton, SUM(f.total_nilai) AS total_nilai
+    FROM fact_shipment f JOIN dim_product p ON p.product_key = f.product_key
+    GROUP BY p.category
 )
-SELECT
-    tahun,
-    bulan,
-    nama_bulan,
-    revenue,
-    revenue_bulan_lalu,
-    CASE
-        WHEN revenue_bulan_lalu IS NULL OR revenue_bulan_lalu = 0 THEN NULL
-        ELSE ROUND(
-            (revenue - revenue_bulan_lalu) * 100.0 / revenue_bulan_lalu, 2
-        )
-    END AS growth_mom_pct
-FROM dengan_prev
-ORDER BY tahun, bulan;
+SELECT category, qty_ton, total_nilai,
+       RANK() OVER (ORDER BY qty_ton DESC) AS volume_rank
+FROM category_volume ORDER BY volume_rank;
 
--- ---------------------------------------------------------------------------
--- Q7: Ranking produk dalam setiap kategori berdasarkan revenue
---     Teknik: RANK() window function PARTITION BY kategori
--- ---------------------------------------------------------------------------
-\echo ''
-\echo 'Q7: Ranking produk dalam kategori (RANK window function)'
-
-WITH produk_revenue AS (
-    SELECT
-        dp.kategori,
-        dp.nama_produk,
-        SUM(fp.total_harga)   AS total_revenue,
-        SUM(fp.qty)           AS total_qty
-    FROM fact_penjualan fp
-    JOIN dim_produk dp ON dp.produk_key = fp.produk_key
-    GROUP BY dp.kategori, dp.nama_produk
+\echo 'Q9: Akumulasi volume ton harian per tahun'
+WITH daily AS (
+    SELECT d.tanggal, d.tahun, SUM(f.qty_ton) AS qty_ton
+    FROM fact_shipment f JOIN dim_date d ON d.date_key = f.shipment_date_key
+    GROUP BY d.tanggal, d.tahun
 )
-SELECT
-    kategori,
-    nama_produk,
-    total_revenue,
-    total_qty,
-    RANK() OVER (
-        PARTITION BY kategori
-        ORDER BY total_revenue DESC
-    ) AS rank_dalam_kategori
-FROM produk_revenue
-ORDER BY kategori, rank_dalam_kategori;
+SELECT tanggal, tahun, qty_ton,
+       SUM(qty_ton) OVER (PARTITION BY tahun ORDER BY tanggal
+           ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS running_qty_ton
+FROM daily ORDER BY tanggal LIMIT 100;
 
--- ---------------------------------------------------------------------------
--- Q8: Running total revenue harian (kumulatif) per tahun
---     Teknik: SUM() OVER (ORDER BY tanggal) — running total window function
--- ---------------------------------------------------------------------------
-\echo ''
-\echo 'Q8: Running total revenue harian kumulatif'
-
-WITH harian AS (
-    SELECT
-        dt.tanggal,
-        dt.tahun,
-        dt.nama_bulan,
-        SUM(fp.total_harga) AS revenue_hari_ini
-    FROM fact_penjualan fp
-    JOIN dim_tanggal dt ON dt.tanggal_key = fp.tanggal_key
-    GROUP BY dt.tanggal, dt.tahun, dt.nama_bulan
+\echo 'Q10: Produk teratas per negara tujuan dengan RANK'
+WITH destination_product AS (
+    SELECT d.destination_country, p.product_name, p.category,
+           SUM(f.qty_ton) AS qty_ton, SUM(f.total_nilai) AS total_nilai
+    FROM fact_shipment f
+    JOIN dim_destination_port d ON d.destination_port_key = f.destination_port_key
+    JOIN dim_product p ON p.product_key = f.product_key
+    GROUP BY d.destination_country, p.product_name, p.category
+), ranked AS (
+    SELECT *, RANK() OVER (PARTITION BY destination_country ORDER BY qty_ton DESC) AS product_rank
+    FROM destination_product
 )
-SELECT
-    tanggal,
-    tahun,
-    nama_bulan,
-    revenue_hari_ini,
-    SUM(revenue_hari_ini) OVER (
-        PARTITION BY tahun
-        ORDER BY tanggal
-        ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
-    ) AS running_total_ytd
-FROM harian
-ORDER BY tanggal
-LIMIT 60;   -- tampilkan 60 baris pertama; hapus LIMIT untuk hasil lengkap
+SELECT destination_country, product_name, category, qty_ton, total_nilai, product_rank
+FROM ranked WHERE product_rank <= 3 ORDER BY destination_country, product_rank;
 
--- ---------------------------------------------------------------------------
--- Q9: Metode pembayaran paling populer per saluran (CTE + RANK)
---     Teknik: CTE, RANK PARTITION BY
--- ---------------------------------------------------------------------------
-\echo ''
-\echo 'Q9: Metode pembayaran terpopuler per saluran (CTE + RANK)'
-
-WITH transaksi_per_metode AS (
-    SELECT
-        ds.saluran,
-        ds.metode_bayar,
-        COUNT(*)            AS jumlah_transaksi,
-        SUM(fp.total_harga) AS total_revenue
-    FROM fact_penjualan fp
-    JOIN dim_saluran ds ON ds.saluran_key = fp.saluran_key
-    GROUP BY ds.saluran, ds.metode_bayar
-),
-ranked AS (
-    SELECT
-        saluran,
-        metode_bayar,
-        jumlah_transaksi,
-        total_revenue,
-        RANK() OVER (
-            PARTITION BY saluran
-            ORDER BY jumlah_transaksi DESC
-        ) AS rank_metode
-    FROM transaksi_per_metode
-)
-SELECT *
-FROM ranked
-ORDER BY saluran, rank_metode;
-
--- ---------------------------------------------------------------------------
--- Q10: Produk dengan qty terjual > rata-rata qty per kategori
---      Teknik: CTE, HAVING, AVG per grup
--- ---------------------------------------------------------------------------
-\echo ''
-\echo 'Q10: Produk dengan qty di atas rata-rata kategorinya'
-
-WITH qty_per_produk AS (
-    SELECT
-        dp.kategori,
-        dp.nama_produk,
-        SUM(fp.qty)         AS total_qty,
-        SUM(fp.total_harga) AS total_revenue
-    FROM fact_penjualan fp
-    JOIN dim_produk dp ON dp.produk_key = fp.produk_key
-    GROUP BY dp.kategori, dp.nama_produk
-),
-avg_per_kategori AS (
-    SELECT
-        kategori,
-        AVG(total_qty) AS avg_qty_kategori
-    FROM qty_per_produk
-    GROUP BY kategori
-)
-SELECT
-    q.kategori,
-    q.nama_produk,
-    q.total_qty,
-    ROUND(a.avg_qty_kategori, 1) AS avg_qty_kategori,
-    q.total_revenue
-FROM qty_per_produk q
-JOIN avg_per_kategori a ON a.kategori = q.kategori
-WHERE q.total_qty > a.avg_qty_kategori
-ORDER BY q.kategori, q.total_qty DESC;
-
-\echo ''
-\echo '=== 10 QUERY ANALITIK SELESAI ==='
+\echo '10 QUERY ANALITIK SELESAI'

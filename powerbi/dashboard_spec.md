@@ -1,143 +1,45 @@
-# Dashboard Spec — Toko Maju Sales Dashboard
+# Spesifikasi Power BI Cadangan — MSC Shipment Intelligence
 
-## 1. Koneksi ke PostgreSQL
+Power BI Desktop tidak tersedia di Linux Mint. Dokumen ini menjadi jalur cadangan jika dosen meminta file `.pbix`; implementasi utama tetap Streamlit.
 
-1. Buka Power BI Desktop → **Get Data** → **PostgreSQL database**.
-2. Isi:
-   - **Server**: `localhost:5433`
-   - **Database**: `datawarehouse`
-3. Mode: **Import** (bukan DirectQuery, karena data statis).
-4. Credentials: Username `dwuser`, Password *(kosong)*.
-5. Pilih tabel: `fact_penjualan`, `dim_tanggal`, `dim_produk`, `dim_pelanggan`, `dim_saluran`.
-6. Klik **Load**.
+## Koneksi
 
----
+Gunakan koneksi PostgreSQL ke host, port, database, dan user yang sama dengan `.env` lokal. Jangan masukkan password ke repositori. Import `fact_shipment`, seluruh `dim_*`, dan VIEW bila perlu. Model utama dashboard mengonsumsi `vw_shipment_detail`.
 
-## 2. Model Relasi
+## Model Relasi
 
-| From (Many) | Kolom FK | To (One) | Kolom PK | Arah Filter |
-|---|---|---|---|---|
-| fact_penjualan | tanggal_key | dim_tanggal | tanggal_key | Single (dim → fact) |
-| fact_penjualan | produk_key | dim_produk | produk_key | Single (dim → fact) |
-| fact_penjualan | pelanggan_key | dim_pelanggan | pelanggan_key | Single (dim → fact) |
-| fact_penjualan | saluran_key | dim_saluran | saluran_key | Single (dim → fact) |
+Grain `fact_shipment`: satu baris per `shipment_id`. Relasikan foreign key fakta ke surrogate key dimensi. `dim_date` berperan sebagai shipment date, ETD, ETA, dan docking date. Untuk pengalaman slicer yang jelas, buat empat salinan role-playing dim_date di model Power BI; alternatifnya, gunakan satu relasi aktif dan tiga relasi inactive dengan `USERELATIONSHIP` di measure khusus.
 
-Semua relasi `1 : *`, filter mengalir satu arah dari dimensi ke fakta.  
-Tidak ada relasi many-to-many atau ambiguous filter path.
+| Dari fakta | Ke dimensi | Peran |
+|---|---|---|
+| `shipment_date_key` | `dim_date.date_key` | Tanggal shipment |
+| `etd_key` | `dim_date.date_key` | Estimated departure |
+| `eta_key` | `dim_date.date_key` | Estimated arrival |
+| `docking_date_key` | `dim_date.date_key` | Aktual docking; key 0 berarti tidak diketahui |
+| `customer_key` | `dim_customer.customer_key` | Customer |
+| `product_key` | `dim_product.product_key` | Produk dan kategori |
+| `vessel_key` | `dim_vessel.vessel_key` | Kapal dan shipping line |
+| `origin_port_key` | `dim_origin_port.origin_port_key` | Pelabuhan/kota asal |
+| `destination_port_key` | `dim_destination_port.destination_port_key` | Pelabuhan/negara tujuan |
+| `status_key` | `dim_status.status_key` | Status shipment |
+| `packaging_key` | `dim_packaging.packaging_key` | Kemasan |
 
----
+Arah filter satu arah dari dimensi ke fakta. `customer_type` dan `membership_status` berada di fakta karena audit menemukan nilainya berubah per customer.
 
-## 3. Halaman Dashboard (1 halaman)
+## KPI dan Visual
 
-**Judul halaman**: `Toko Maju — Sales Dashboard 2023–2024`
+- KPI: Total Nilai Nominal (tanpa simbol mata uang), Total Volume Ton, Jumlah Shipment, On-time Rate, Rata-rata Delay Hari.
+- Tren: nilai nominal dan volume bulanan.
+- Bar horizontal: volume per negara tujuan dan kategori.
+- Treemap: kategori/produk berdasarkan volume.
+- Donut: proporsi shipment per status.
+- Bar: rata-rata delay per kapal.
+- Heatmap: kota asal × negara tujuan dengan rata-rata delay.
+- Tabel detail: shipment, tanggal, produk, kapal, rute, status, dan measure.
+- Slicer: bulan/kuartal shipment, negara tujuan, kategori, status, dan kapal.
 
-### 3.1 KPI Cards (baris atas, 3 card)
+## Measure DAX
 
-| # | Label | Measure | Format |
-|---|---|---|---|
-| C1 | Total Revenue | `Total Revenue` | Rp #,##0 |
-| C2 | Total Transaksi | `Total Transaksi` | #,##0 |
-| C3 | Average Order Value | `AOV` | Rp #,##0 |
+Measure minimum tersedia di `powerbi/measures.dax`: Total Nilai Nominal, Total Volume Ton, Jumlah Shipment, On-time Rate %, Rata-rata Delay Hari, dan Kontribusi Volume %. `total_nilai` merupakan perkalian quantity dengan harga sumber; mata uang tidak tersedia dan tidak boleh diformat sebagai IDR/USD.
 
-Tambahkan **secondary value** di C1 dan C2 menggunakan `Revenue MoM %` / `Revenue YoY %` untuk konteks perubahan.
-
----
-
-### 3.2 Visual Utama (5 visual)
-
-#### V1 — Line Chart: Tren Revenue Bulanan
-- **Jenis**: Line Chart
-- **Sumbu X**: `dim_tanggal[tahun]` + `dim_tanggal[bulan]` (hierarki)
-- **Nilai**: `Total Revenue`, `Revenue YTD`
-- **Legend**: Tahun (2023 vs 2024)
-- **Alasan**: Menampilkan tren musiman dan perbandingan year-over-year dalam satu visual. Dua baris (2023, 2024) memudahkan identifikasi pola berulang.
-
-#### V2 — Bar Chart Horizontal: Revenue per Kategori Produk
-- **Jenis**: Horizontal Bar Chart
-- **Sumbu Y**: `dim_produk[kategori]` (urut revenue DESC)
-- **Sumbu X**: `Total Revenue`
-- **Tooltip**: `Total Transaksi`, `Total Qty`, `Revenue % dari Total`
-- **Alasan**: Membandingkan kontribusi tiap kategori secara langsung. Horizontal lebih mudah dibaca untuk label teks panjang.
-
-#### V3 — Clustered Column Chart: Transaksi per Saluran per Tahun
-- **Jenis**: Clustered Column Chart
-- **Sumbu X**: `dim_saluran[saluran]`
-- **Nilai**: `Total Transaksi`
-- **Legend**: `dim_tanggal[tahun]` (2023 / 2024)
-- **Alasan**: Memperlihatkan apakah distribusi saluran (Online/Offline/Marketplace) bergeser antar tahun.
-
-#### V4 — Map / Filled Map: Revenue per Kota
-- **Jenis**: Map (bubble) atau tabel visual jika Map tidak tersedia
-- **Lokasi**: `dim_pelanggan[kota]`
-- **Ukuran bubble / nilai**: `Total Revenue`
-- **Alasan**: Visualisasi geografis dominasi Tangerang Selatan vs kota lain di Jabodetabek.
-
-#### V5 — Tabel: Top-10 Produk
-- **Jenis**: Table visual
-- **Kolom**: `dim_produk[nama_produk]`, `dim_produk[kategori]`, `Total Revenue`, `Total Qty`, `Avg Harga Satuan`
-- **Sort default**: `Total Revenue` DESC
-- **Conditional formatting**: Data bar pada kolom `Total Revenue`
-- **Alasan**: Memberikan detail produk terlaris yang tidak bisa ditangkap chart agregat.
-
----
-
-### 3.3 Slicer (2 slicer)
-
-| # | Kolom | Jenis Slicer | Interaksi |
-|---|---|---|---|
-| S1 | `dim_tanggal[tahun]` | Dropdown / Tile | Filter semua visual di halaman |
-| S2 | `dim_produk[kategori]` | Checklist vertikal | Filter semua visual di halaman |
-
-Tambahan opsional (jika ruang cukup):
-- S3: `dim_saluran[saluran]` — Tile
-- S4: `dim_pelanggan[kota]` — Dropdown
-
----
-
-## 4. Layout Satu Halaman
-
-```
-┌─────────────────────────────────────────────────────────────┐
-│  [S1: Tahun]   [S2: Kategori]          Toko Maju Dashboard  │
-├──────────────┬──────────────┬──────────────────────────────-┤
-│  C1 Revenue  │  C2 Trx      │  C3 AOV                       │
-├──────────────┴──────────────┴───────────────────────────────┤
-│                                                             │
-│  V1: Line Chart — Tren Revenue Bulanan (60% lebar)          │
-│                                                             │
-├─────────────────────────────┬───────────────────────────────┤
-│  V2: Bar Chart Kategori     │  V3: Column Saluran/Tahun     │
-│       (40% lebar)           │       (30% lebar)             │
-├─────────────────────────────┴───────────────────────────────┤
-│  V4: Map Kota (35% lebar)   │  V5: Tabel Top-10 Produk      │
-│                             │       (65% lebar)             │
-└─────────────────────────────┴───────────────────────────────┘
-```
-
----
-
-## 5. Measure yang Digunakan per Visual
-
-| Visual | Measures |
-|---|---|
-| C1–C3 | Total Revenue, Total Transaksi, AOV, Revenue MoM % |
-| V1 | Total Revenue, Revenue YTD |
-| V2 | Total Revenue, Total Transaksi, Total Qty, Revenue % dari Total |
-| V3 | Total Transaksi |
-| V4 | Total Revenue |
-| V5 | Total Revenue, Total Qty, Avg Harga Satuan |
-
----
-
-## 6. Format & Tema
-
-- **Tema**: Minimal / Corporate (warna utama: biru tua `#1F4E79`, aksen: oranye `#F4772E`)
-- **Format angka Revenue**: `"Rp " & FORMAT([Total Revenue]/1000000, "0.0") & " Jt"` di card; detail tabel pakai `Rp #,##0`
-- **Format persen**: `0.00%`
-- **Font**: Segoe UI, 10pt body, 14pt card value
-
----
-
-## 7. Langkah Screenshot yang Diperlukan
-
-Lihat `docs/screenshot_checklist.md` untuk daftar lengkap screenshot yang perlu diambil.
+Tampilan mengikuti Streamlit: palet teal, coral, emas, dan netral; gunakan label unit ton serta label nominal yang menyatakan mata uang tidak diketahui.

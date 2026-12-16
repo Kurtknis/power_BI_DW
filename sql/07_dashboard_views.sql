@@ -1,267 +1,145 @@
--- =============================================================================
--- 07_dashboard_views.sql
--- VIEW read-only untuk dashboard Streamlit.
--- Idempotent: CREATE OR REPLACE VIEW.
--- Semua agregasi dilakukan di sini; Python hanya memformat dan memplot.
---
--- VIEW yang dibuat:
---   vw_kpi_total          — Total Revenue, Total Transaksi, AOV keseluruhan
---   vw_kpi_per_bulan      — KPI bulanan (untuk delta MoM)
---   vw_revenue_bulanan    — tren line chart
---   vw_revenue_kategori   — bar chart horizontal
---   vw_top_produk         — top-N produk (tabel + bar)
---   vw_revenue_saluran    — donut/bar kontribusi saluran
---   vw_heatmap_hari_bulan — heatmap transaksi hari x bulan
---   vw_revenue_kota       — bar kota
---   vw_metode_bayar       — distribusi metode pembayaran
---   vw_insight_data       — angka untuk panel Insight Bisnis
--- =============================================================================
+-- Read-only SQL interface untuk dashboard Streamlit.
 
--- ---------------------------------------------------------------------------
--- vw_kpi_total
--- Measure: Total Revenue, Total Transaksi, AOV, Total Qty
--- Dipakai: KPI cards (tanpa filter) + baseline verifikasi
--- DAX padanan: Total Revenue, Total Transaksi, AOV, Total Qty
--- ---------------------------------------------------------------------------
+CREATE OR REPLACE VIEW vw_shipment_detail AS
+SELECT
+    f.shipment_id,
+    shipment_date.tanggal AS shipment_date,
+    shipment_date.tahun,
+    shipment_date.bulan,
+    shipment_date.nama_bulan,
+    shipment_date.kuartal,
+    shipment_date.nama_hari,
+    etd.tanggal AS etd,
+    eta.tanggal AS eta,
+    docking.tanggal AS docking_date,
+    c.customer_id,
+    c.customer_name,
+    f.customer_type,
+    f.membership_status,
+    p.product_id,
+    p.product_name,
+    p.category,
+    packaging.packaging,
+    f.qty_asli,
+    f.unit_asli,
+    f.unit,
+    f.qty_ton,
+    f.unit_price,
+    f.total_nilai,
+    v.vessel_id,
+    v.vessel_name,
+    v.shipping_line,
+    origin.origin_port,
+    origin.origin_city,
+    destination.destination_port,
+    destination.destination_country,
+    s.status,
+    f.lead_time_hari,
+    f.delay_hari,
+    f.is_ontime
+FROM fact_shipment f
+JOIN dim_date shipment_date ON shipment_date.date_key = f.shipment_date_key
+JOIN dim_date etd ON etd.date_key = f.etd_key
+JOIN dim_date eta ON eta.date_key = f.eta_key
+JOIN dim_date docking ON docking.date_key = f.docking_date_key
+JOIN dim_customer c ON c.customer_key = f.customer_key
+JOIN dim_product p ON p.product_key = f.product_key
+JOIN dim_vessel v ON v.vessel_key = f.vessel_key
+JOIN dim_origin_port origin ON origin.origin_port_key = f.origin_port_key
+JOIN dim_destination_port destination ON destination.destination_port_key = f.destination_port_key
+JOIN dim_status s ON s.status_key = f.status_key
+JOIN dim_packaging packaging ON packaging.packaging_key = f.packaging_key;
+
 CREATE OR REPLACE VIEW vw_kpi_total AS
-SELECT
-    SUM(fp.total_harga)                             AS total_revenue,
-    COUNT(*)                                        AS total_transaksi,
-    ROUND(AVG(fp.total_harga), 0)                   AS aov,
-    SUM(fp.qty)                                     AS total_qty
-FROM fact_penjualan fp;
+SELECT COUNT(*) AS shipment_count,
+       COALESCE(SUM(qty_ton), 0) AS total_qty_ton,
+       COALESCE(SUM(total_nilai), 0) AS total_nilai_indikatif,
+       ROUND(100.0 * COUNT(*) FILTER (WHERE is_ontime IS TRUE) /
+             NULLIF(COUNT(*) FILTER (WHERE is_ontime IS NOT NULL), 0), 2) AS ontime_rate_pct,
+       ROUND(AVG(delay_hari) FILTER (WHERE delay_hari IS NOT NULL), 2) AS avg_delay_days
+FROM fact_shipment;
 
--- ---------------------------------------------------------------------------
--- vw_kpi_per_bulan
--- Measure: Revenue dan transaksi per bulan/tahun, plus kolom LAG untuk delta MoM
--- Dipakai: KPI delta badge, line chart tren
--- DAX padanan: Revenue MoM %  (via LAG di SQL = DATEADD(-1,MONTH) di DAX)
--- ---------------------------------------------------------------------------
-CREATE OR REPLACE VIEW vw_kpi_per_bulan AS
-WITH bulanan AS (
-    SELECT
-        dt.tahun,
-        dt.bulan,
-        dt.nama_bulan,
-        SUM(fp.total_harga)   AS revenue,
-        COUNT(*)              AS transaksi,
-        ROUND(AVG(fp.total_harga), 0) AS aov
-    FROM fact_penjualan fp
-    JOIN dim_tanggal dt ON dt.tanggal_key = fp.tanggal_key
-    GROUP BY dt.tahun, dt.bulan, dt.nama_bulan
-)
-SELECT
-    tahun,
-    bulan,
-    nama_bulan,
-    revenue,
-    transaksi,
-    aov,
-    LAG(revenue)    OVER (ORDER BY tahun, bulan) AS revenue_bulan_lalu,
-    LAG(transaksi)  OVER (ORDER BY tahun, bulan) AS transaksi_bulan_lalu,
-    CASE
-        WHEN LAG(revenue) OVER (ORDER BY tahun, bulan) IS NULL
-          OR LAG(revenue) OVER (ORDER BY tahun, bulan) = 0
-        THEN NULL
-        ELSE ROUND(
-            (revenue - LAG(revenue) OVER (ORDER BY tahun, bulan)) * 100.0
-            / LAG(revenue) OVER (ORDER BY tahun, bulan),
-        2)
-    END AS mom_pct
-FROM bulanan
-ORDER BY tahun, bulan;
+CREATE OR REPLACE VIEW vw_monthly_trend AS
+SELECT d.tahun, d.bulan, d.nama_bulan, d.kuartal,
+       COUNT(*) AS shipment_count, SUM(f.qty_ton) AS qty_ton,
+       SUM(f.total_nilai) AS total_nilai_indikatif,
+       ROUND(AVG(f.delay_hari) FILTER (WHERE f.delay_hari IS NOT NULL), 2) AS avg_delay_days
+FROM fact_shipment f JOIN dim_date d ON d.date_key = f.shipment_date_key
+GROUP BY d.tahun, d.bulan, d.nama_bulan, d.kuartal;
 
--- ---------------------------------------------------------------------------
--- vw_revenue_bulanan
--- Measure: Revenue dan transaksi per tanggal (grain harian) untuk line/area chart
--- Dipakai: Grafik 1 — tren revenue bulanan (agregat ke bulan di Python)
--- ---------------------------------------------------------------------------
-CREATE OR REPLACE VIEW vw_revenue_bulanan AS
-SELECT
-    dt.tahun,
-    dt.bulan,
-    dt.nama_bulan,
-    dt.kuartal,
-    SUM(fp.total_harga)                   AS revenue,
-    COUNT(*)                              AS transaksi,
-    ROUND(AVG(fp.total_harga), 0)         AS aov,
-    SUM(fp.qty)                           AS qty
-FROM fact_penjualan fp
-JOIN dim_tanggal dt ON dt.tanggal_key = fp.tanggal_key
-GROUP BY dt.tahun, dt.bulan, dt.nama_bulan, dt.kuartal
-ORDER BY dt.tahun, dt.bulan;
+CREATE OR REPLACE VIEW vw_destination_summary AS
+SELECT d.destination_country, d.destination_port,
+       COUNT(*) AS shipment_count, SUM(f.qty_ton) AS qty_ton,
+       SUM(f.total_nilai) AS total_nilai_indikatif,
+       ROUND(AVG(f.delay_hari) FILTER (WHERE f.delay_hari IS NOT NULL), 2) AS avg_delay_days
+FROM fact_shipment f JOIN dim_destination_port d ON d.destination_port_key = f.destination_port_key
+GROUP BY d.destination_country, d.destination_port;
 
--- ---------------------------------------------------------------------------
--- vw_revenue_kategori
--- Measure: Revenue, transaksi, qty per kategori produk
--- Dipakai: Grafik 2 — bar horizontal kategori
--- DAX padanan: Total Revenue di-slice oleh dim_produk[kategori]
--- ---------------------------------------------------------------------------
-CREATE OR REPLACE VIEW vw_revenue_kategori AS
-SELECT
-    dp.kategori,
-    SUM(fp.total_harga)                   AS revenue,
-    COUNT(*)                              AS transaksi,
-    SUM(fp.qty)                           AS qty,
-    ROUND(AVG(fp.harga_satuan), 0)        AS avg_harga
-FROM fact_penjualan fp
-JOIN dim_produk dp ON dp.produk_key = fp.produk_key
-GROUP BY dp.kategori
-ORDER BY revenue DESC;
+CREATE OR REPLACE VIEW vw_product_summary AS
+SELECT p.category, p.product_name, COUNT(*) AS shipment_count,
+       SUM(f.qty_ton) AS qty_ton, SUM(f.total_nilai) AS total_nilai_indikatif
+FROM fact_shipment f JOIN dim_product p ON p.product_key = f.product_key
+GROUP BY p.category, p.product_name;
 
--- ---------------------------------------------------------------------------
--- vw_top_produk
--- Measure: Revenue, transaksi, qty per produk (semua; Python ambil top-N)
--- Dipakai: Grafik 3 — tabel top-N + bar chart
--- ---------------------------------------------------------------------------
-CREATE OR REPLACE VIEW vw_top_produk AS
-SELECT
-    dp.nama_produk,
-    dp.kategori,
-    SUM(fp.total_harga)             AS revenue,
-    COUNT(*)                        AS transaksi,
-    SUM(fp.qty)                     AS qty,
-    ROUND(AVG(fp.harga_satuan), 0)  AS avg_harga,
-    RANK() OVER (ORDER BY SUM(fp.total_harga) DESC) AS rank_revenue
-FROM fact_penjualan fp
-JOIN dim_produk dp ON dp.produk_key = fp.produk_key
-GROUP BY dp.nama_produk, dp.kategori
-ORDER BY revenue DESC;
+CREATE OR REPLACE VIEW vw_status_summary AS
+SELECT s.status, COUNT(*) AS shipment_count,
+       COUNT(*) FILTER (WHERE f.is_ontime IS TRUE) AS ontime_count,
+       ROUND(AVG(f.delay_hari) FILTER (WHERE f.delay_hari IS NOT NULL), 2) AS avg_delay_days
+FROM fact_shipment f JOIN dim_status s ON s.status_key = f.status_key
+GROUP BY s.status;
 
--- ---------------------------------------------------------------------------
--- vw_revenue_saluran
--- Measure: Revenue dan % share per saluran penjualan
--- Dipakai: Grafik 4 — donut chart kontribusi saluran
--- DAX padanan: Revenue % dari Total di-slice oleh dim_saluran[saluran]
--- ---------------------------------------------------------------------------
-CREATE OR REPLACE VIEW vw_revenue_saluran AS
-SELECT
-    ds.saluran,
-    SUM(fp.total_harga)                                       AS revenue,
-    COUNT(*)                                                  AS transaksi,
-    ROUND(
-        SUM(fp.total_harga) * 100.0 / SUM(SUM(fp.total_harga)) OVER (),
-    2)                                                        AS pct_revenue
-FROM fact_penjualan fp
-JOIN dim_saluran ds ON ds.saluran_key = fp.saluran_key
-GROUP BY ds.saluran
-ORDER BY revenue DESC;
+CREATE OR REPLACE VIEW vw_vessel_performance AS
+SELECT v.vessel_name, v.shipping_line, COUNT(*) AS shipment_count,
+       ROUND(AVG(f.delay_hari) FILTER (WHERE f.delay_hari IS NOT NULL), 2) AS avg_delay_days,
+       ROUND(100.0 * COUNT(*) FILTER (WHERE f.is_ontime IS TRUE) /
+             NULLIF(COUNT(*) FILTER (WHERE f.is_ontime IS NOT NULL), 0), 2) AS ontime_rate_pct
+FROM fact_shipment f JOIN dim_vessel v ON v.vessel_key = f.vessel_key
+GROUP BY v.vessel_name, v.shipping_line;
 
--- ---------------------------------------------------------------------------
--- vw_heatmap_hari_bulan
--- Measure: Jumlah transaksi per (nama_hari, bulan) — untuk heatmap
--- Dipakai: Grafik 5 — heatmap hari x bulan
--- ---------------------------------------------------------------------------
-CREATE OR REPLACE VIEW vw_heatmap_hari_bulan AS
-SELECT
-    dt.nama_hari,
-    dt.bulan,
-    dt.nama_bulan,
-    dt.tahun,
-    COUNT(*)                AS transaksi,
-    SUM(fp.total_harga)     AS revenue
-FROM fact_penjualan fp
-JOIN dim_tanggal dt ON dt.tanggal_key = fp.tanggal_key
-GROUP BY dt.nama_hari, dt.bulan, dt.nama_bulan, dt.tahun
-ORDER BY dt.bulan, dt.nama_hari;
+CREATE OR REPLACE VIEW vw_route_performance AS
+SELECT o.origin_port, o.origin_city, d.destination_port, d.destination_country,
+       COUNT(*) AS shipment_count,
+       ROUND(AVG(f.delay_hari) FILTER (WHERE f.delay_hari IS NOT NULL), 2) AS avg_delay_days,
+       SUM(f.qty_ton) AS qty_ton
+FROM fact_shipment f
+JOIN dim_origin_port o ON o.origin_port_key = f.origin_port_key
+JOIN dim_destination_port d ON d.destination_port_key = f.destination_port_key
+GROUP BY o.origin_port, o.origin_city, d.destination_port, d.destination_country;
 
--- ---------------------------------------------------------------------------
--- vw_revenue_kota
--- Measure: Revenue dan transaksi per kota pelanggan
--- Dipakai: Grafik 6 — bar kota (bonus visual)
--- ---------------------------------------------------------------------------
-CREATE OR REPLACE VIEW vw_revenue_kota AS
-SELECT
-    dpl.kota,
-    SUM(fp.total_harga)             AS revenue,
-    COUNT(*)                        AS transaksi,
-    ROUND(AVG(fp.total_harga), 0)   AS aov
-FROM fact_penjualan fp
-JOIN dim_pelanggan dpl ON dpl.pelanggan_key = fp.pelanggan_key
-GROUP BY dpl.kota
-ORDER BY revenue DESC;
-
--- ---------------------------------------------------------------------------
--- vw_metode_bayar
--- Measure: Transaksi dan revenue per metode bayar x saluran
--- Dipakai: tabel detail metode pembayaran
--- ---------------------------------------------------------------------------
-CREATE OR REPLACE VIEW vw_metode_bayar AS
-SELECT
-    ds.saluran,
-    ds.metode_bayar,
-    COUNT(*)                AS transaksi,
-    SUM(fp.total_harga)     AS revenue
-FROM fact_penjualan fp
-JOIN dim_saluran ds ON ds.saluran_key = fp.saluran_key
-GROUP BY ds.saluran, ds.metode_bayar
-ORDER BY ds.saluran, revenue DESC;
-
--- ---------------------------------------------------------------------------
--- vw_insight_data
--- Angka untuk panel Insight Bisnis — satu baris per insight
--- Dipakai: Panel "Insight Bisnis" (angka dihitung di SQL, bukan hardcode)
--- ---------------------------------------------------------------------------
 CREATE OR REPLACE VIEW vw_insight_data AS
-WITH
-kategori_rank AS (
-    SELECT dp.kategori, SUM(fp.total_harga) AS rev
-    FROM fact_penjualan fp
-    JOIN dim_produk dp ON dp.produk_key = fp.produk_key
-    GROUP BY dp.kategori
-    ORDER BY rev DESC LIMIT 1
-),
-produk_rank AS (
-    SELECT dp.nama_produk, dp.kategori, SUM(fp.total_harga) AS rev
-    FROM fact_penjualan fp
-    JOIN dim_produk dp ON dp.produk_key = fp.produk_key
-    GROUP BY dp.nama_produk, dp.kategori
-    ORDER BY rev DESC LIMIT 1
-),
-kota_dominan AS (
-    SELECT dpl.kota, SUM(fp.total_harga) AS rev,
-           ROUND(SUM(fp.total_harga)*100.0 / SUM(SUM(fp.total_harga)) OVER(), 1) AS pct
-    FROM fact_penjualan fp
-    JOIN dim_pelanggan dpl ON dpl.pelanggan_key = fp.pelanggan_key
-    GROUP BY dpl.kota ORDER BY rev DESC LIMIT 1
-),
-bulan_terbaik AS (
-    SELECT dt.tahun, dt.bulan, dt.nama_bulan, SUM(fp.total_harga) AS rev
-    FROM fact_penjualan fp
-    JOIN dim_tanggal dt ON dt.tanggal_key = fp.tanggal_key
-    GROUP BY dt.tahun, dt.bulan, dt.nama_bulan
-    ORDER BY rev DESC LIMIT 1
-),
-saluran_rank AS (
-    SELECT ds.saluran, COUNT(*) AS trx,
-           ROUND(COUNT(*)*100.0/SUM(COUNT(*)) OVER(), 1) AS pct
-    FROM fact_penjualan fp
-    JOIN dim_saluran ds ON ds.saluran_key = fp.saluran_key
-    GROUP BY ds.saluran ORDER BY trx DESC LIMIT 1
-),
-rev_per_tahun AS (
-    SELECT dt.tahun, SUM(fp.total_harga) AS rev
-    FROM fact_penjualan fp
-    JOIN dim_tanggal dt ON dt.tanggal_key = fp.tanggal_key
-    GROUP BY dt.tahun
+WITH country_rank AS (
+    SELECT d.destination_country, SUM(f.total_nilai) AS total_nilai,
+           SUM(f.qty_ton) AS qty_ton
+    FROM fact_shipment f JOIN dim_destination_port d ON d.destination_port_key = f.destination_port_key
+    GROUP BY d.destination_country ORDER BY qty_ton DESC LIMIT 1
+), category_rank AS (
+    SELECT p.category, SUM(f.qty_ton) AS qty_ton
+    FROM fact_shipment f JOIN dim_product p ON p.product_key = f.product_key
+    GROUP BY p.category ORDER BY qty_ton DESC LIMIT 1
+), route_rank AS (
+    SELECT o.origin_port, d.destination_port, AVG(f.delay_hari) AS avg_delay_days
+    FROM fact_shipment f
+    JOIN dim_origin_port o ON o.origin_port_key = f.origin_port_key
+    JOIN dim_destination_port d ON d.destination_port_key = f.destination_port_key
+    WHERE f.delay_hari IS NOT NULL
+    GROUP BY o.origin_port, d.destination_port HAVING COUNT(*) >= 2
+    ORDER BY avg_delay_days DESC LIMIT 1
+), vessel_rank AS (
+    SELECT v.vessel_name, AVG(f.delay_hari) AS avg_delay_days
+    FROM fact_shipment f JOIN dim_vessel v ON v.vessel_key = f.vessel_key
+    WHERE f.delay_hari IS NOT NULL
+    GROUP BY v.vessel_name ORDER BY avg_delay_days DESC LIMIT 1
 )
 SELECT
-    (SELECT kategori FROM kategori_rank)                    AS top_kategori,
-    (SELECT rev      FROM kategori_rank)                    AS top_kategori_rev,
-    (SELECT nama_produk FROM produk_rank)                   AS top_produk,
-    (SELECT rev      FROM produk_rank)                      AS top_produk_rev,
-    (SELECT kota     FROM kota_dominan)                     AS kota_dominan,
-    (SELECT rev      FROM kota_dominan)                     AS kota_dominan_rev,
-    (SELECT pct      FROM kota_dominan)                     AS kota_dominan_pct,
-    (SELECT tahun    FROM bulan_terbaik)                    AS bulan_terbaik_tahun,
-    (SELECT nama_bulan FROM bulan_terbaik)                  AS bulan_terbaik_nama,
-    (SELECT rev      FROM bulan_terbaik)                    AS bulan_terbaik_rev,
-    (SELECT saluran  FROM saluran_rank)                     AS top_saluran,
-    (SELECT pct      FROM saluran_rank)                     AS top_saluran_pct,
-    (SELECT rev FROM rev_per_tahun WHERE tahun = 2023)      AS rev_2023,
-    (SELECT rev FROM rev_per_tahun WHERE tahun = 2024)      AS rev_2024,
-    ROUND(
-        ((SELECT rev FROM rev_per_tahun WHERE tahun = 2024) -
-         (SELECT rev FROM rev_per_tahun WHERE tahun = 2023)) * 100.0
-        / NULLIF((SELECT rev FROM rev_per_tahun WHERE tahun = 2023), 0),
-    1)                                                      AS yoy_pct;
+    (SELECT destination_country FROM country_rank) AS top_destination_country,
+    (SELECT total_nilai FROM country_rank) AS top_destination_value,
+    (SELECT qty_ton FROM country_rank) AS top_destination_qty_ton,
+    (SELECT category FROM category_rank) AS top_category,
+    (SELECT qty_ton FROM category_rank) AS top_category_qty_ton,
+    (SELECT origin_port FROM route_rank) AS worst_route_origin,
+    (SELECT destination_port FROM route_rank) AS worst_route_destination,
+    (SELECT avg_delay_days FROM route_rank) AS worst_route_avg_delay_days,
+    (SELECT vessel_name FROM vessel_rank) AS worst_vessel,
+    (SELECT avg_delay_days FROM vessel_rank) AS worst_vessel_avg_delay_days,
+    (SELECT ontime_rate_pct FROM vw_kpi_total) AS ontime_rate_pct,
+    (SELECT avg_delay_days FROM vw_kpi_total) AS avg_delay_days;

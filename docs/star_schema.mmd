@@ -1,48 +1,88 @@
 erDiagram
-    dim_tanggal {
-        int     tanggal_key    PK
-        date    tanggal
-        int     hari
-        int     bulan
-        string  nama_bulan
-        int     kuartal
-        int     tahun
-        string  nama_hari
-        bool    is_weekend
-        int     minggu_tahun
+    dim_date {
+        int date_key PK
+        date tanggal
+        int hari
+        int bulan
+        string nama_bulan
+        int kuartal
+        int tahun
+        string nama_hari
+        bool is_weekend
     }
 
-    dim_produk {
-        int     produk_key     PK
-        string  nama_produk
-        string  kategori
+    dim_customer {
+        bigint customer_key PK
+        string customer_id UK
+        string customer_name
     }
 
-    dim_pelanggan {
-        int     pelanggan_key  PK
-        string  nama_pelanggan
-        string  kota
+    dim_product {
+        bigint product_key PK
+        string product_id UK
+        string product_name
+        string category
     }
 
-    dim_saluran {
-        int     saluran_key    PK
-        string  saluran
-        string  metode_bayar
+    dim_vessel {
+        bigint vessel_key PK
+        string vessel_id UK
+        string vessel_name
+        string shipping_line
     }
 
-    fact_penjualan {
-        int     penjualan_key  PK
-        int     tanggal_key    FK
-        int     produk_key     FK
-        int     pelanggan_key  FK
-        int     saluran_key    FK
-        string  transaction_id
-        int     harga_satuan
-        int     qty
-        int     total_harga
+    dim_origin_port {
+        bigint origin_port_key PK
+        string origin_port UK
+        string origin_city
     }
 
-    dim_tanggal   ||--o{ fact_penjualan : "tanggal_key"
-    dim_produk    ||--o{ fact_penjualan : "produk_key"
-    dim_pelanggan ||--o{ fact_penjualan : "pelanggan_key"
-    dim_saluran   ||--o{ fact_penjualan : "saluran_key"
+    dim_destination_port {
+        bigint destination_port_key PK
+        string destination_port UK
+        string destination_country
+    }
+
+    dim_status {
+        bigint status_key PK
+        string status UK
+    }
+
+    dim_packaging {
+        bigint packaging_key PK
+        string packaging UK
+    }
+
+    fact_shipment {
+        bigint fact_shipment_key PK
+        string shipment_id UK
+        int shipment_date_key FK
+        int etd_key FK
+        int eta_key FK
+        int docking_date_key FK
+        bigint customer_key FK
+        bigint product_key FK
+        bigint vessel_key FK
+        bigint origin_port_key FK
+        bigint destination_port_key FK
+        bigint status_key FK
+        bigint packaging_key FK
+        numeric qty_ton
+        numeric unit_price
+        numeric total_nilai
+        int lead_time_hari
+        int delay_hari
+        boolean is_ontime
+    }
+
+    dim_date ||--o{ fact_shipment : shipment_date
+    dim_date ||--o{ fact_shipment : etd
+    dim_date ||--o{ fact_shipment : eta
+    dim_date ||--o{ fact_shipment : docking_date
+    dim_customer ||--o{ fact_shipment : customer
+    dim_product ||--o{ fact_shipment : product
+    dim_vessel ||--o{ fact_shipment : vessel
+    dim_origin_port ||--o{ fact_shipment : origin
+    dim_destination_port ||--o{ fact_shipment : destination
+    dim_status ||--o{ fact_shipment : status
+    dim_packaging ||--o{ fact_shipment : packaging

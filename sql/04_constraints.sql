@@ -1,112 +1,58 @@
--- =============================================================================
--- 04_constraints.sql
--- Menambahkan FK, index, dan constraint yang belum ada di DDL awal.
--- Idempotent: pakai DO $$ ... IF NOT EXISTS.
--- =============================================================================
+-- Constraint dan indeks fact shipment; aman dijalankan ulang.
+ALTER TABLE fact_shipment DROP CONSTRAINT IF EXISTS fk_fact_shipment_date;
+ALTER TABLE fact_shipment ADD CONSTRAINT fk_fact_shipment_date
+    FOREIGN KEY (shipment_date_key) REFERENCES dim_date(date_key);
+ALTER TABLE fact_shipment DROP CONSTRAINT IF EXISTS fk_fact_etd;
+ALTER TABLE fact_shipment ADD CONSTRAINT fk_fact_etd
+    FOREIGN KEY (etd_key) REFERENCES dim_date(date_key);
+ALTER TABLE fact_shipment DROP CONSTRAINT IF EXISTS fk_fact_eta;
+ALTER TABLE fact_shipment ADD CONSTRAINT fk_fact_eta
+    FOREIGN KEY (eta_key) REFERENCES dim_date(date_key);
+ALTER TABLE fact_shipment DROP CONSTRAINT IF EXISTS fk_fact_docking_date;
+ALTER TABLE fact_shipment ADD CONSTRAINT fk_fact_docking_date
+    FOREIGN KEY (docking_date_key) REFERENCES dim_date(date_key);
+ALTER TABLE fact_shipment DROP CONSTRAINT IF EXISTS fk_fact_customer;
+ALTER TABLE fact_shipment ADD CONSTRAINT fk_fact_customer
+    FOREIGN KEY (customer_key) REFERENCES dim_customer(customer_key);
+ALTER TABLE fact_shipment DROP CONSTRAINT IF EXISTS fk_fact_product;
+ALTER TABLE fact_shipment ADD CONSTRAINT fk_fact_product
+    FOREIGN KEY (product_key) REFERENCES dim_product(product_key);
+ALTER TABLE fact_shipment DROP CONSTRAINT IF EXISTS fk_fact_vessel;
+ALTER TABLE fact_shipment ADD CONSTRAINT fk_fact_vessel
+    FOREIGN KEY (vessel_key) REFERENCES dim_vessel(vessel_key);
+ALTER TABLE fact_shipment DROP CONSTRAINT IF EXISTS fk_fact_origin_port;
+ALTER TABLE fact_shipment ADD CONSTRAINT fk_fact_origin_port
+    FOREIGN KEY (origin_port_key) REFERENCES dim_origin_port(origin_port_key);
+ALTER TABLE fact_shipment DROP CONSTRAINT IF EXISTS fk_fact_destination_port;
+ALTER TABLE fact_shipment ADD CONSTRAINT fk_fact_destination_port
+    FOREIGN KEY (destination_port_key) REFERENCES dim_destination_port(destination_port_key);
+ALTER TABLE fact_shipment DROP CONSTRAINT IF EXISTS fk_fact_status;
+ALTER TABLE fact_shipment ADD CONSTRAINT fk_fact_status
+    FOREIGN KEY (status_key) REFERENCES dim_status(status_key);
+ALTER TABLE fact_shipment DROP CONSTRAINT IF EXISTS fk_fact_packaging;
+ALTER TABLE fact_shipment ADD CONSTRAINT fk_fact_packaging
+    FOREIGN KEY (packaging_key) REFERENCES dim_packaging(packaging_key);
 
--- ---------------------------------------------------------------------------
--- FK: fact_penjualan → dim_tanggal
--- ---------------------------------------------------------------------------
-DO $$
-BEGIN
-    IF NOT EXISTS (
-        SELECT 1 FROM information_schema.table_constraints
-        WHERE constraint_name = 'fk_fact_tanggal'
-          AND table_name = 'fact_penjualan'
-    ) THEN
-        ALTER TABLE fact_penjualan
-            ADD CONSTRAINT fk_fact_tanggal
-            FOREIGN KEY (tanggal_key) REFERENCES dim_tanggal(tanggal_key);
-    END IF;
-END $$;
+ALTER TABLE fact_shipment DROP CONSTRAINT IF EXISTS chk_fact_qty;
+ALTER TABLE fact_shipment ADD CONSTRAINT chk_fact_qty CHECK (qty_asli > 0 AND qty_ton > 0);
+ALTER TABLE fact_shipment DROP CONSTRAINT IF EXISTS chk_fact_price;
+ALTER TABLE fact_shipment ADD CONSTRAINT chk_fact_price CHECK (unit_price > 0);
+ALTER TABLE fact_shipment DROP CONSTRAINT IF EXISTS chk_fact_value;
+ALTER TABLE fact_shipment ADD CONSTRAINT chk_fact_value
+    CHECK (total_nilai = ROUND(qty_asli * unit_price, 2));
+ALTER TABLE fact_shipment DROP CONSTRAINT IF EXISTS chk_fact_unit;
+ALTER TABLE fact_shipment ADD CONSTRAINT chk_fact_unit
+    CHECK ((unit = 'kg' AND qty_ton = qty_asli / 1000) OR (unit = 'ton' AND qty_ton = qty_asli));
 
--- ---------------------------------------------------------------------------
--- FK: fact_penjualan → dim_produk
--- ---------------------------------------------------------------------------
-DO $$
-BEGIN
-    IF NOT EXISTS (
-        SELECT 1 FROM information_schema.table_constraints
-        WHERE constraint_name = 'fk_fact_produk'
-          AND table_name = 'fact_penjualan'
-    ) THEN
-        ALTER TABLE fact_penjualan
-            ADD CONSTRAINT fk_fact_produk
-            FOREIGN KEY (produk_key) REFERENCES dim_produk(produk_key);
-    END IF;
-END $$;
-
--- ---------------------------------------------------------------------------
--- FK: fact_penjualan → dim_pelanggan
--- ---------------------------------------------------------------------------
-DO $$
-BEGIN
-    IF NOT EXISTS (
-        SELECT 1 FROM information_schema.table_constraints
-        WHERE constraint_name = 'fk_fact_pelanggan'
-          AND table_name = 'fact_penjualan'
-    ) THEN
-        ALTER TABLE fact_penjualan
-            ADD CONSTRAINT fk_fact_pelanggan
-            FOREIGN KEY (pelanggan_key) REFERENCES dim_pelanggan(pelanggan_key);
-    END IF;
-END $$;
-
--- ---------------------------------------------------------------------------
--- FK: fact_penjualan → dim_saluran
--- ---------------------------------------------------------------------------
-DO $$
-BEGIN
-    IF NOT EXISTS (
-        SELECT 1 FROM information_schema.table_constraints
-        WHERE constraint_name = 'fk_fact_saluran'
-          AND table_name = 'fact_penjualan'
-    ) THEN
-        ALTER TABLE fact_penjualan
-            ADD CONSTRAINT fk_fact_saluran
-            FOREIGN KEY (saluran_key) REFERENCES dim_saluran(saluran_key);
-    END IF;
-END $$;
-
--- ---------------------------------------------------------------------------
--- CHECK constraint pada fact_penjualan
--- ---------------------------------------------------------------------------
-DO $$
-BEGIN
-    IF NOT EXISTS (
-        SELECT 1 FROM information_schema.table_constraints
-        WHERE constraint_name = 'chk_fact_total'
-          AND table_name = 'fact_penjualan'
-    ) THEN
-        ALTER TABLE fact_penjualan
-            ADD CONSTRAINT chk_fact_total
-            CHECK (total_harga = harga_satuan * qty);
-    END IF;
-END $$;
-
-DO $$
-BEGIN
-    IF NOT EXISTS (
-        SELECT 1 FROM information_schema.table_constraints
-        WHERE constraint_name = 'chk_fact_harga'
-          AND table_name = 'fact_penjualan'
-    ) THEN
-        ALTER TABLE fact_penjualan
-            ADD CONSTRAINT chk_fact_harga
-            CHECK (harga_satuan > 0 AND qty > 0);
-    END IF;
-END $$;
-
--- ---------------------------------------------------------------------------
--- Index untuk performa query analitik
--- ---------------------------------------------------------------------------
-CREATE INDEX IF NOT EXISTS idx_fact_tanggal_key   ON fact_penjualan (tanggal_key);
-CREATE INDEX IF NOT EXISTS idx_fact_produk_key    ON fact_penjualan (produk_key);
-CREATE INDEX IF NOT EXISTS idx_fact_pelanggan_key ON fact_penjualan (pelanggan_key);
-CREATE INDEX IF NOT EXISTS idx_fact_saluran_key   ON fact_penjualan (saluran_key);
-CREATE INDEX IF NOT EXISTS idx_fact_transaction   ON fact_penjualan (transaction_id);
-
-CREATE INDEX IF NOT EXISTS idx_dim_tanggal_tahun  ON dim_tanggal (tahun);
-CREATE INDEX IF NOT EXISTS idx_dim_tanggal_bulan  ON dim_tanggal (tahun, bulan);
-CREATE INDEX IF NOT EXISTS idx_dim_produk_kat     ON dim_produk   (kategori);
-CREATE INDEX IF NOT EXISTS idx_dim_pel_kota       ON dim_pelanggan(kota);
+CREATE INDEX IF NOT EXISTS idx_fact_shipment_date ON fact_shipment(shipment_date_key);
+CREATE INDEX IF NOT EXISTS idx_fact_etd ON fact_shipment(etd_key);
+CREATE INDEX IF NOT EXISTS idx_fact_eta ON fact_shipment(eta_key);
+CREATE INDEX IF NOT EXISTS idx_fact_docking ON fact_shipment(docking_date_key);
+CREATE INDEX IF NOT EXISTS idx_fact_customer ON fact_shipment(customer_key);
+CREATE INDEX IF NOT EXISTS idx_fact_product ON fact_shipment(product_key);
+CREATE INDEX IF NOT EXISTS idx_fact_vessel ON fact_shipment(vessel_key);
+CREATE INDEX IF NOT EXISTS idx_fact_origin ON fact_shipment(origin_port_key);
+CREATE INDEX IF NOT EXISTS idx_fact_destination ON fact_shipment(destination_port_key);
+CREATE INDEX IF NOT EXISTS idx_dim_date_year_month ON dim_date(tahun, bulan);
+CREATE INDEX IF NOT EXISTS idx_dim_product_category ON dim_product(category);
+CREATE INDEX IF NOT EXISTS idx_dim_destination_country ON dim_destination_port(destination_country);

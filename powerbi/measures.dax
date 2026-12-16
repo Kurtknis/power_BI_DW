@@ -1,114 +1,33 @@
-// =============================================================================
-// measures.dax — Toko Maju Data Warehouse
-// Semua measure mengacu pada tabel fact_penjualan dan dimensi terkait.
-// Koneksi ke PostgreSQL: localhost:5433, database datawarehouse, user dwuser.
-// =============================================================================
+// Measure cadangan untuk model MSC. Nilai nominal tidak memiliki mata uang sumber.
 
-// -----------------------------------------------------------------------------
-// M1: Total Revenue
-// Menjumlahkan seluruh total_harga dari fact_penjualan dalam konteks filter aktif.
-// Digunakan di KPI card, bar chart, line chart bulanan.
-// -----------------------------------------------------------------------------
-Total Revenue =
-    SUM( fact_penjualan[total_harga] )
+Total Nilai Nominal =
+    SUM ( fact_shipment[total_nilai] )
 
-// -----------------------------------------------------------------------------
-// M2: Total Transaksi
-// Menghitung jumlah baris unik (= jumlah transaksi) dalam konteks filter aktif.
-// Digunakan di KPI card dan tabel detail.
-// -----------------------------------------------------------------------------
-Total Transaksi =
-    COUNTROWS( fact_penjualan )
+Total Volume Ton =
+    SUM ( fact_shipment[qty_ton] )
 
-// -----------------------------------------------------------------------------
-// M3: Average Order Value (AOV)
-// Rata-rata revenue per transaksi. Mendeteksi pergeseran nilai belanja per struk.
-// Digunakan di KPI card dan perbandingan antar periode.
-// -----------------------------------------------------------------------------
-AOV =
-    DIVIDE(
-        [Total Revenue],
-        [Total Transaksi],
-        0
+Jumlah Shipment =
+    DISTINCTCOUNT ( fact_shipment[shipment_id] )
+
+On-time Rate % =
+VAR CompletedShipments =
+    CALCULATE (
+        DISTINCTCOUNT ( fact_shipment[shipment_id] ),
+        FILTER ( fact_shipment, NOT ISBLANK ( fact_shipment[is_ontime] ) )
     )
-
-// -----------------------------------------------------------------------------
-// M4: Revenue MoM % (Month-over-Month Growth)
-// Membandingkan revenue bulan ini dengan bulan sebelumnya dalam konteks
-// filter tahun+bulan yang aktif. Null jika tidak ada bulan sebelumnya.
-// Digunakan di line chart tren bulanan dan tabel ringkasan bulanan.
-// -----------------------------------------------------------------------------
-Revenue MoM % =
-VAR RevBulanIni =
-    [Total Revenue]
-VAR RevBulanLalu =
-    CALCULATE(
-        [Total Revenue],
-        DATEADD( dim_tanggal[tanggal], -1, MONTH )
+VAR OnTimeShipments =
+    CALCULATE (
+        DISTINCTCOUNT ( fact_shipment[shipment_id] ),
+        fact_shipment[is_ontime] = TRUE ()
     )
 RETURN
-    IF(
-        ISBLANK( RevBulanLalu ) || RevBulanLalu = 0,
-        BLANK(),
-        DIVIDE( RevBulanIni - RevBulanLalu, RevBulanLalu )
+    DIVIDE ( OnTimeShipments, CompletedShipments )
+
+Rata-rata Delay Hari =
+    AVERAGE ( fact_shipment[delay_hari] )
+
+Kontribusi Volume % =
+    DIVIDE (
+        [Total Volume Ton],
+        CALCULATE ( [Total Volume Ton], ALL ( dim_destination_port ) )
     )
-
-// -----------------------------------------------------------------------------
-// M5: Revenue YTD (Year-to-Date)
-// Akumulasi revenue dari awal tahun sampai tanggal terakhir dalam konteks filter.
-// Digunakan di KPI card "pencapaian tahun berjalan" dan line chart running total.
-// -----------------------------------------------------------------------------
-Revenue YTD =
-    TOTALYTD(
-        [Total Revenue],
-        dim_tanggal[tanggal]
-    )
-
-// -----------------------------------------------------------------------------
-// M6: Revenue Tahun Lalu (Prior Year)
-// Revenue periode yang sama pada tahun sebelumnya. Dipakai sebagai pembanding
-// di KPI card dan tabel Year-over-Year.
-// -----------------------------------------------------------------------------
-Revenue Tahun Lalu =
-    CALCULATE(
-        [Total Revenue],
-        SAMEPERIODLASTYEAR( dim_tanggal[tanggal] )
-    )
-
-// -----------------------------------------------------------------------------
-// M7: Revenue YoY % (Year-over-Year Growth)
-// Persentase pertumbuhan revenue dibanding periode yang sama tahun sebelumnya.
-// Digunakan di tabel dan tooltip pada visual tren tahunan.
-// -----------------------------------------------------------------------------
-Revenue YoY % =
-    DIVIDE(
-        [Total Revenue] - [Revenue Tahun Lalu],
-        [Revenue Tahun Lalu]
-    )
-
-// -----------------------------------------------------------------------------
-// M8: Total Qty Terjual
-// Total unit produk terjual dalam konteks filter aktif.
-// Digunakan di tabel per produk/kategori.
-// -----------------------------------------------------------------------------
-Total Qty =
-    SUM( fact_penjualan[qty] )
-
-// -----------------------------------------------------------------------------
-// M9: % Revenue dari Total (share terhadap semua filter)
-// Porsi revenue kategori/kota/saluran terhadap total keseluruhan.
-// Digunakan di bar chart horizontal "komposisi revenue".
-// -----------------------------------------------------------------------------
-Revenue % dari Total =
-    DIVIDE(
-        [Total Revenue],
-        CALCULATE( [Total Revenue], ALL( fact_penjualan ) )
-    )
-
-// -----------------------------------------------------------------------------
-// M10: Rata-rata Harga Satuan
-// Harga satuan rata-rata tertimbang dalam konteks filter.
-// Digunakan di tabel produk untuk mendeteksi pergeseran harga.
-// -----------------------------------------------------------------------------
-Avg Harga Satuan =
-    AVERAGE( fact_penjualan[harga_satuan] )

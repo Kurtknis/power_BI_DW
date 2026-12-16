@@ -1,243 +1,318 @@
-
-Q1: Revenue dan jumlah transaksi per bulan
- tahun | bulan | nama_bulan | jumlah_transaksi | total_revenue |  aov   
--------+-------+------------+------------------+---------------+--------
-  2023 |     1 | January    |              184 |     153563000 | 834582
-  2023 |     2 | February   |              196 |     144245000 | 735944
-  2023 |     3 | March      |              157 |     121478000 | 773745
-  2023 |     4 | April      |              171 |     127633000 | 746392
-  2023 |     5 | May        |              183 |     157032000 | 858098
-  2023 |     6 | June       |              177 |     132424000 | 748158
-  2023 |     7 | July       |              170 |     136855000 | 805029
-  2023 |     8 | August     |              174 |     144817000 | 832282
-  2023 |     9 | September  |              199 |     179560000 | 902312
-  2023 |    10 | October    |              182 |     155112000 | 852264
-  2023 |    11 | November   |              185 |     137115000 | 741162
-  2023 |    12 | December   |              179 |     123332000 | 689006
-  2024 |     1 | January    |              188 |     150161000 | 798729
-  2024 |     2 | February   |              174 |     129791000 | 745925
-  2024 |     3 | March      |              170 |     140258000 | 825047
-  2024 |     4 | April      |              200 |     156163000 | 780815
-  2024 |     5 | May        |              176 |     133567000 | 758903
-  2024 |     6 | June       |              135 |     110655000 | 819667
-  2024 |     7 | July       |              179 |     141229000 | 788989
-  2024 |     8 | August     |              166 |     130602000 | 786759
-  2024 |     9 | September  |              193 |     147898000 | 766311
-  2024 |    10 | October    |              164 |     122384000 | 746244
-  2024 |    11 | November   |              167 |     132207000 | 791659
-  2024 |    12 | December   |              191 |     158323000 | 828916
-(24 rows)
-
-
-Q2: Revenue per kategori produk
-    kategori    | jumlah_transaksi | total_qty | total_revenue | avg_harga_satuan 
-----------------+------------------+-----------+---------------+------------------
- Alas Kaki      |              586 |      1787 |     846919000 |           475985
- Tas            |              399 |      1223 |     518933000 |           423068
- Outerwear      |              387 |      1199 |     455937000 |           380641
- Atasan Pria    |              774 |      2318 |     384947000 |           162786
- Bawahan Pria   |              529 |      1577 |     347587000 |           217890
- Aksesori       |              794 |      2365 |     342795000 |           144589
- Bawahan Wanita |              415 |      1255 |     237763000 |           190190
- Atasan Wanita  |              376 |      1141 |     231523000 |           201404
-(8 rows)
-
-
-Q3: Top-10 produk berdasarkan revenue
-    nama_produk     |    kategori    | jumlah_transaksi | total_qty | total_revenue 
---------------------+----------------+------------------+-----------+---------------
- Sepatu Pantofel    | Alas Kaki      |              201 |       618 |     383636000
- Sepatu Sneakers    | Alas Kaki      |              203 |       599 |     323719000
- Tas Ransel         | Tas            |              205 |       638 |     312806000
- Jaket Windbreaker  | Outerwear      |              194 |       612 |     252648000
- Tas Selempang      | Tas            |              194 |       585 |     206127000
- Jaket Hoodie       | Outerwear      |              193 |       587 |     203289000
- Kemeja Formal Pria | Atasan Pria    |              204 |       637 |     174078000
- Celana Jeans Slim  | Bawahan Pria   |              176 |       529 |     156339000
- Dress Casual       | Atasan Wanita  |              186 |       570 |     141817000
- Celana Kulot       | Bawahan Wanita |              227 |       696 |     139711000
-(10 rows)
-
-
-Q4: Kota dengan revenue di atas rata-rata
-       kota        | jumlah_transaksi | total_revenue 
--------------------+------------------+---------------
- Tangerang Selatan |             1422 |    1139082000
-(1 row)
-
-
-Q5: Revenue per saluran per tahun
- tahun |   saluran   | jumlah_transaksi | total_revenue | pct_dari_tahun 
--------+-------------+------------------+---------------+----------------
-  2023 | Offline     |              717 |     580463000 |          33.88
-  2023 | Online      |              732 |     576544000 |          33.65
-  2023 | Marketplace |              708 |     556159000 |          32.46
-  2024 | Marketplace |              693 |     561307000 |          33.95
-  2024 | Online      |              710 |     555066000 |          33.57
-  2024 | Offline     |              700 |     536865000 |          32.47
+Q1: Volume, nilai indikatif, dan on-time per bulan
+ tahun | bulan | nama_bulan | shipments |  qty_ton  |  total_nilai  | avg_delay_days
+-------+-------+------------+-----------+-----------+---------------+----------------
+  2026 |     1 | Januari    |        51 | 52078.006 | 2153980890.00 |          10.53
+  2026 |     2 | Februari   |        44 | 46631.633 | 2186586975.00 |          13.86
+  2026 |     3 | Maret      |        33 | 34924.898 | 1799097295.00 |           9.74
+  2026 |     4 | April      |        52 | 64437.886 | 2241109282.00 |           2.61
+  2026 |     5 | Mei        |        45 | 42217.629 | 2115587883.00 |           7.12
+  2026 |     6 | Juni       |        46 | 43104.078 | 1373302451.00 |           8.51
 (6 rows)
 
-
-Q6: Revenue bulanan dengan growth MoM % (CTE + LAG)
- tahun | bulan | nama_bulan |  revenue  | revenue_bulan_lalu | growth_mom_pct 
--------+-------+------------+-----------+--------------------+----------------
-  2023 |     1 | January    | 153563000 |                    |               
-  2023 |     2 | February   | 144245000 |          153563000 |          -6.07
-  2023 |     3 | March      | 121478000 |          144245000 |         -15.78
-  2023 |     4 | April      | 127633000 |          121478000 |           5.07
-  2023 |     5 | May        | 157032000 |          127633000 |          23.03
-  2023 |     6 | June       | 132424000 |          157032000 |         -15.67
-  2023 |     7 | July       | 136855000 |          132424000 |           3.35
-  2023 |     8 | August     | 144817000 |          136855000 |           5.82
-  2023 |     9 | September  | 179560000 |          144817000 |          23.99
-  2023 |    10 | October    | 155112000 |          179560000 |         -13.62
-  2023 |    11 | November   | 137115000 |          155112000 |         -11.60
-  2023 |    12 | December   | 123332000 |          137115000 |         -10.05
-  2024 |     1 | January    | 150161000 |          123332000 |          21.75
-  2024 |     2 | February   | 129791000 |          150161000 |         -13.57
-  2024 |     3 | March      | 140258000 |          129791000 |           8.06
-  2024 |     4 | April      | 156163000 |          140258000 |          11.34
-  2024 |     5 | May        | 133567000 |          156163000 |         -14.47
-  2024 |     6 | June       | 110655000 |          133567000 |         -17.15
-  2024 |     7 | July       | 141229000 |          110655000 |          27.63
-  2024 |     8 | August     | 130602000 |          141229000 |          -7.52
-  2024 |     9 | September  | 147898000 |          130602000 |          13.24
-  2024 |    10 | October    | 122384000 |          147898000 |         -17.25
-  2024 |    11 | November   | 132207000 |          122384000 |           8.03
-  2024 |    12 | December   | 158323000 |          132207000 |          19.75
-(24 rows)
-
-
-Q7: Ranking produk dalam kategori (RANK window function)
-    kategori    |     nama_produk     | total_revenue | total_qty | rank_dalam_kategori 
-----------------+---------------------+---------------+-----------+---------------------
- Aksesori       | Kacamata Hitam      |     123434000 |       609 |                   1
- Aksesori       | Dompet Kulit        |      87650000 |       633 |                   2
- Aksesori       | Ikat Pinggang Kulit |      74253000 |       533 |                   3
- Aksesori       | Topi Baseball       |      57458000 |       590 |                   4
- Alas Kaki      | Sepatu Pantofel     |     383636000 |       618 |                   1
- Alas Kaki      | Sepatu Sneakers     |     323719000 |       599 |                   2
- Alas Kaki      | Sandal Kulit        |     139564000 |       570 |                   3
- Atasan Pria    | Kemeja Formal Pria  |     174078000 |       637 |                   1
- Atasan Pria    | Kemeja Kasual Pria  |      95967000 |       546 |                   2
- Atasan Pria    | Polo Shirt Pria     |      71920000 |       565 |                   3
- Atasan Pria    | Kaos Polos Pria     |      42982000 |       570 |                   4
- Atasan Wanita  | Dress Casual        |     141817000 |       570 |                   1
- Atasan Wanita  | Blouse Wanita       |      89706000 |       571 |                   2
- Bawahan Pria   | Celana Jeans Slim   |     156339000 |       529 |                   1
- Bawahan Pria   | Celana Chino Pria   |     115339000 |       540 |                   2
- Bawahan Pria   | Celana Jogger       |      75909000 |       508 |                   3
- Bawahan Wanita | Celana Kulot        |     139711000 |       696 |                   1
- Bawahan Wanita | Rok Midi            |      98052000 |       559 |                   2
- Outerwear      | Jaket Windbreaker   |     252648000 |       612 |                   1
- Outerwear      | Jaket Hoodie        |     203289000 |       587 |                   2
- Tas            | Tas Ransel          |     312806000 |       638 |                   1
- Tas            | Tas Selempang       |     206127000 |       585 |                   2
-(22 rows)
-
-
-Q8: Running total revenue harian kumulatif
-  tanggal   | tahun | nama_bulan | revenue_hari_ini | running_total_ytd 
-------------+-------+------------+------------------+-------------------
- 2023-01-01 |  2023 | January    |          5564000 |           5564000
- 2023-01-02 |  2023 | January    |         12343000 |          17907000
- 2023-01-03 |  2023 | January    |          6507000 |          24414000
- 2023-01-04 |  2023 | January    |          2784000 |          27198000
- 2023-01-05 |  2023 | January    |          4865000 |          32063000
- 2023-01-06 |  2023 | January    |          1473000 |          33536000
- 2023-01-07 |  2023 | January    |           118000 |          33654000
- 2023-01-08 |  2023 | January    |          7220000 |          40874000
- 2023-01-09 |  2023 | January    |          6605000 |          47479000
- 2023-01-10 |  2023 | January    |          9299000 |          56778000
- 2023-01-11 |  2023 | January    |          3684000 |          60462000
- 2023-01-12 |  2023 | January    |          4200000 |          64662000
- 2023-01-13 |  2023 | January    |          9973000 |          74635000
- 2023-01-14 |  2023 | January    |          2104000 |          76739000
- 2023-01-15 |  2023 | January    |          4187000 |          80926000
- 2023-01-16 |  2023 | January    |          7830000 |          88756000
- 2023-01-17 |  2023 | January    |          1685000 |          90441000
- 2023-01-18 |  2023 | January    |          5367000 |          95808000
- 2023-01-19 |  2023 | January    |          2674000 |          98482000
- 2023-01-20 |  2023 | January    |          3835000 |         102317000
- 2023-01-21 |  2023 | January    |           322000 |         102639000
- 2023-01-22 |  2023 | January    |          4227000 |         106866000
- 2023-01-23 |  2023 | January    |          2023000 |         108889000
- 2023-01-24 |  2023 | January    |          7074000 |         115963000
- 2023-01-25 |  2023 | January    |          3029000 |         118992000
- 2023-01-26 |  2023 | January    |          3785000 |         122777000
- 2023-01-27 |  2023 | January    |          3347000 |         126124000
- 2023-01-28 |  2023 | January    |          1267000 |         127391000
- 2023-01-29 |  2023 | January    |         11565000 |         138956000
- 2023-01-30 |  2023 | January    |          8635000 |         147591000
- 2023-01-31 |  2023 | January    |          5972000 |         153563000
- 2023-02-01 |  2023 | February   |          1854000 |         155417000
- 2023-02-02 |  2023 | February   |          8023000 |         163440000
- 2023-02-03 |  2023 | February   |          3520000 |         166960000
- 2023-02-04 |  2023 | February   |          3875000 |         170835000
- 2023-02-05 |  2023 | February   |          2705000 |         173540000
- 2023-02-06 |  2023 | February   |          3150000 |         176690000
- 2023-02-07 |  2023 | February   |          2236000 |         178926000
- 2023-02-08 |  2023 | February   |          9086000 |         188012000
- 2023-02-09 |  2023 | February   |          3764000 |         191776000
- 2023-02-10 |  2023 | February   |          4177000 |         195953000
- 2023-02-11 |  2023 | February   |          3750000 |         199703000
- 2023-02-12 |  2023 | February   |          2525000 |         202228000
- 2023-02-13 |  2023 | February   |          8183000 |         210411000
- 2023-02-14 |  2023 | February   |          6742000 |         217153000
- 2023-02-15 |  2023 | February   |          6258000 |         223411000
- 2023-02-16 |  2023 | February   |          6118000 |         229529000
- 2023-02-17 |  2023 | February   |          6915000 |         236444000
- 2023-02-18 |  2023 | February   |          5942000 |         242386000
- 2023-02-19 |  2023 | February   |          5832000 |         248218000
- 2023-02-20 |  2023 | February   |          9959000 |         258177000
- 2023-02-21 |  2023 | February   |          6534000 |         264711000
- 2023-02-22 |  2023 | February   |          5777000 |         270488000
- 2023-02-23 |  2023 | February   |          2405000 |         272893000
- 2023-02-24 |  2023 | February   |          4262000 |         277155000
- 2023-02-25 |  2023 | February   |          7880000 |         285035000
- 2023-02-26 |  2023 | February   |          3856000 |         288891000
- 2023-02-27 |  2023 | February   |          4582000 |         293473000
- 2023-02-28 |  2023 | February   |          4335000 |         297808000
- 2023-03-01 |  2023 | March      |          1358000 |         299166000
-(60 rows)
-
-
-Q9: Metode pembayaran terpopuler per saluran (CTE + RANK)
-   saluran   | metode_bayar  | jumlah_transaksi | total_revenue | rank_metode 
--------------+---------------+------------------+---------------+-------------
- Marketplace | Tunai         |              309 |     255606000 |           1
- Marketplace | COD           |              302 |     226438000 |           2
- Marketplace | E-Wallet      |              265 |     203151000 |           3
- Marketplace | Kartu Kredit  |              263 |     224094000 |           4
- Marketplace | Transfer Bank |              262 |     208177000 |           5
- Offline     | E-Wallet      |              316 |     258913000 |           1
- Offline     | COD           |              291 |     232053000 |           2
- Offline     | Transfer Bank |              284 |     213620000 |           3
- Offline     | Tunai         |              269 |     208231000 |           4
- Offline     | Kartu Kredit  |              257 |     204511000 |           5
- Online      | COD           |              302 |     244506000 |           1
- Online      | Kartu Kredit  |              293 |     236806000 |           2
- Online      | Tunai         |              291 |     218231000 |           3
- Online      | Transfer Bank |              284 |     219298000 |           4
- Online      | E-Wallet      |              272 |     212769000 |           5
-(15 rows)
-
-
-Q10: Produk dengan qty di atas rata-rata kategorinya
-    kategori    |    nama_produk     | total_qty | avg_qty_kategori | total_revenue 
-----------------+--------------------+-----------+------------------+---------------
- Aksesori       | Dompet Kulit       |       633 |            591.3 |      87650000
- Aksesori       | Kacamata Hitam     |       609 |            591.3 |     123434000
- Alas Kaki      | Sepatu Pantofel    |       618 |            595.7 |     383636000
- Alas Kaki      | Sepatu Sneakers    |       599 |            595.7 |     323719000
- Atasan Pria    | Kemeja Formal Pria |       637 |            579.5 |     174078000
- Atasan Wanita  | Blouse Wanita      |       571 |            570.5 |      89706000
- Bawahan Pria   | Celana Chino Pria  |       540 |            525.7 |     115339000
- Bawahan Pria   | Celana Jeans Slim  |       529 |            525.7 |     156339000
- Bawahan Wanita | Celana Kulot       |       696 |            627.5 |     139711000
- Outerwear      | Jaket Windbreaker  |       612 |            599.5 |     252648000
- Tas            | Tas Ransel         |       638 |            611.5 |     312806000
+Q2: Kontribusi negara tujuan terhadap total nilai
+ destination_country | shipments |  total_nilai  | contribution_pct
+---------------------+-----------+---------------+------------------
+ China               |        39 | 1838330643.00 |            15.49
+ Arab Saudi          |        24 | 1754509325.00 |            14.78
+ Singapura           |        31 | 1681750909.00 |            14.17
+ Belanda             |        21 | 1266910974.00 |            10.67
+ Sri Lanka           |        27 | 1049763150.00 |             8.84
+ Belgia              |        26 |  985404305.00 |             8.30
+ Bangladesh          |        20 |  962712993.00 |             8.11
+ Korea Selatan       |        21 |  695852018.00 |             5.86
+ Jerman              |        21 |  663168408.00 |             5.59
+ Amerika Serikat     |        19 |  487352080.00 |             4.11
+ India               |        22 |  483909971.00 |             4.08
 (11 rows)
 
+Q3: Sepuluh produk dengan volume ton terbesar
+     product_name     | category | shipments |  qty_ton  |  total_nilai
+----------------------+----------+-----------+-----------+---------------
+ Kopi Arabika         | Kopi     |        15 | 31296.273 | 1008872066.00
+ Biji Kakao           | Kakao    |        17 | 26676.068 |  859488351.00
+ Tekstil Garmen       | Tekstil  |        16 | 21215.825 |  912998131.00
+ Arang Batok Kelapa   | Arang    |        24 | 20729.574 |  784993628.00
+ RSS Karet Lembaran   | Karet    |        17 | 19543.297 |  505765845.00
+ Arang Kayu           | Arang    |        11 | 18790.694 |  476246836.00
+ Kayu Gergajian       | Kayu     |        13 | 16805.996 |  801570997.00
+ Kayu Lapis (Plywood) | Kayu     |        11 | 12904.068 |  402160122.00
+ Rotan Mentah         | Rotan    |        13 | 12776.360 |  778056099.00
+ Feronikel            | Nikel    |        10 | 11952.287 |  408868524.00
+(10 rows)
 
-=== 10 QUERY ANALITIK SELESAI ===
+Q4: Distribusi status dan keterlambatan
+     status      | shipments | ontime_shipments | avg_delay_days | max_delay_days
+-----------------+-----------+------------------+----------------+----------------
+ Delayed         |        81 |               22 |           8.57 |            233
+ Docked          |        67 |               21 |           3.02 |            150
+ In Transit      |        55 |               12 |          14.40 |            204
+ Delivered       |        49 |               18 |          12.18 |            270
+ Tidak Diketahui |        19 |                2 |           2.44 |              4
+(5 rows)
+
+Q5: Rute dengan keterlambatan rata-rata tertinggi, minimal dua kedatangan
+  origin_port  | destination_port | destination_country | completed_shipments | avg_delay_days
+---------------+------------------+---------------------+---------------------+----------------
+ Tanjung Priok | Antwerp          | Belgia              |                   2 |         116.50
+ Tanjung Perak | Antwerp          | Belgia              |                   3 |          68.33
+ Tanjung Perak | Shanghai         | China               |                   2 |          58.50
+ Makassar      | Jeddah           | Arab Saudi          |                   3 |          51.33
+ Dumai         | Jeddah           | Arab Saudi          |                   3 |          41.33
+ Tanjung Priok | Singapore        | Singapura           |                   3 |          41.33
+ Belawan       | Antwerp          | Belgia              |                   3 |          38.67
+ Tanjung Emas  | Shanghai         | China               |                   3 |          38.67
+ Tanjung Emas  | Jeddah           | Arab Saudi          |                   3 |          32.00
+ Dumai         | Ningbo           | China               |                   3 |          22.67
+ Panjang       | Ningbo           | China               |                   3 |          22.67
+ Makassar      | Antwerp          | Belgia              |                   4 |          16.25
+ Balikpapan    | Busan            | Korea Selatan       |                   6 |          15.50
+ Balikpapan    | Los Angeles      | Amerika Serikat     |                   3 |          10.67
+ Dumai         | Los Angeles      | Amerika Serikat     |                   3 |          10.67
+ Tanjung Emas  | Antwerp          | Belgia              |                   4 |           9.75
+ Bitung        | Busan            | Korea Selatan       |                   4 |           8.50
+ Balikpapan    | Hamburg          | Jerman              |                   5 |           6.80
+ Balikpapan    | Chittagong       | Bangladesh          |                   3 |           3.67
+ Bitung        | Jeddah           | Arab Saudi          |                   2 |           3.00
+ Makassar      | Rotterdam        | Belanda             |                   4 |           2.75
+ Tanjung Perak | Los Angeles      | Amerika Serikat     |                   4 |           2.75
+ Panjang       | Colombo          | Sri Lanka           |                   4 |           2.75
+ Tanjung Emas  | Hamburg          | Jerman              |                   3 |           2.67
+ Bitung        | Singapore        | Singapura           |                   3 |           2.67
+ Dumai         | Shanghai         | China               |                   3 |           2.67
+ Belawan       | Chittagong       | Bangladesh          |                   2 |           2.50
+ Panjang       | Los Angeles      | Amerika Serikat     |                   2 |           2.50
+ Belawan       | Jeddah           | Arab Saudi          |                   4 |           2.50
+ Makassar      | Mumbai           | India               |                   2 |           2.50
+ Panjang       | Singapore        | Singapura           |                   3 |           2.33
+ Bitung        | Antwerp          | Belgia              |                   3 |           2.33
+ Bitung        | Hamburg          | Jerman              |                   2 |           2.00
+ Tanjung Priok | Colombo          | Sri Lanka           |                   3 |           2.00
+ Panjang       | Chittagong       | Bangladesh          |                   2 |           2.00
+ Tanjung Priok | Mumbai           | India               |                   2 |           2.00
+ Tanjung Perak | Hamburg          | Jerman              |                   2 |           2.00
+ Tanjung Perak | Singapore        | Singapura           |                   2 |           2.00
+ Bitung        | Colombo          | Sri Lanka           |                   3 |           2.00
+ Tanjung Priok | Hamburg          | Jerman              |                   4 |           1.75
+ Tanjung Perak | Chittagong       | Bangladesh          |                   4 |           1.75
+ Dumai         | Mumbai           | India               |                   4 |           1.75
+ Tanjung Priok | Rotterdam        | Belanda             |                   4 |           1.75
+ Panjang       | Mumbai           | India               |                   3 |           1.67
+ Tanjung Priok | Jeddah           | Arab Saudi          |                   2 |           1.50
+ Dumai         | Singapore        | Singapura           |                   4 |           1.50
+ Tanjung Priok | Shanghai         | China               |                   2 |           1.50
+ Belawan       | Colombo          | Sri Lanka           |                   5 |           1.40
+ Dumai         | Rotterdam        | Belanda             |                   3 |           1.33
+ Panjang       | Antwerp          | Belgia              |                   3 |           1.33
+ Tanjung Perak | Colombo          | Sri Lanka           |                   3 |           1.33
+ Tanjung Perak | Busan            | Korea Selatan       |                   3 |           1.33
+ Tanjung Emas  | Singapore        | Singapura           |                   2 |           1.00
+ Tanjung Emas  | Colombo          | Sri Lanka           |                   2 |           1.00
+ Dumai         | Busan            | Korea Selatan       |                   2 |           1.00
+ Tanjung Perak | Jeddah           | Arab Saudi          |                   4 |           1.00
+ Bitung        | Rotterdam        | Belanda             |                   3 |           1.00
+ Tanjung Priok | Chittagong       | Bangladesh          |                   2 |           1.00
+ Balikpapan    | Singapore        | Singapura           |                   8 |           0.88
+ Belawan       | Ningbo           | China               |                   4 |           0.75
+ Tanjung Perak | Ningbo           | China               |                   4 |           0.75
+ Makassar      | Chittagong       | Bangladesh          |                   3 |           0.67
+ Tanjung Perak | Mumbai           | India               |                   3 |           0.67
+ Bitung        | Mumbai           | India               |                   2 |           0.50
+ Makassar      | Singapore        | Singapura           |                   2 |           0.50
+ Balikpapan    | Ningbo           | China               |                   2 |           0.50
+ Makassar      | Colombo          | Sri Lanka           |                   4 |           0.25
+ Balikpapan    | Mumbai           | India               |                   4 |           0.25
+ Dumai         | Colombo          | Sri Lanka           |                   2 |           0.00
+ Balikpapan    | Rotterdam        | Belanda             |                   2 |          -0.50
+ Belawan       | Shanghai         | China               |                   3 |          -9.67
+ Dumai         | Chittagong       | Bangladesh          |                   2 |         -15.50
+ Panjang       | Hamburg          | Jerman              |                   2 |         -71.00
+(73 rows)
+
+Q6: Performa keterlambatan per kapal
+   vessel_name    |            shipping_line             | shipments | ontime_shipments | ontime_pct | avg_delay_days
+------------------+--------------------------------------+-----------+------------------+------------+----------------
+ MSC Khatulistiwa | Mediterranean Shipping Company (MSC) |        13 |                3 |      25.00 |          23.83
+ MSC Jawa Dwipa   | Mediterranean Shipping Company (MSC) |        23 |                7 |      33.33 |          21.95
+ MSC Cakrawala    | Mediterranean Shipping Company (MSC) |        26 |                7 |      30.43 |          17.04
+ MSC Celebes      | Mediterranean Shipping Company (MSC) |        20 |                4 |      22.22 |          14.33
+ MSC Andalas      | Mediterranean Shipping Company (MSC) |        32 |                8 |      25.00 |           9.84
+ MSC Garuda Jaya  | Mediterranean Shipping Company (MSC) |        19 |                5 |      27.78 |           6.67
+ MSC Papua Star   | Mediterranean Shipping Company (MSC) |        26 |                7 |      28.00 |           6.00
+ MSC Samudra      | Mediterranean Shipping Company (MSC) |        28 |                6 |      21.43 |           5.89
+ MSC Borneo Star  | Mediterranean Shipping Company (MSC) |        24 |                4 |      18.18 |           3.00
+ MSC Bahari       | Mediterranean Shipping Company (MSC) |        20 |                7 |      38.89 |           1.83
+ MSC Nusantara    | Mediterranean Shipping Company (MSC) |        22 |                8 |      38.10 |           0.86
+ MSC Pelangi      | Mediterranean Shipping Company (MSC) |        18 |                9 |      52.94 |          -4.18
+(12 rows)
+
+Q7: Perubahan nilai bulanan MoM dengan LAG
+ tahun | bulan | nama_bulan |  total_nilai  | prior_month_value | mom_pct
+-------+-------+------------+---------------+-------------------+---------
+  2026 |     1 | Januari    | 2153980890.00 |                   |
+  2026 |     2 | Februari   | 2186586975.00 |     2153980890.00 |    1.51
+  2026 |     3 | Maret      | 1799097295.00 |     2186586975.00 |  -17.72
+  2026 |     4 | April      | 2241109282.00 |     1799097295.00 |   24.57
+  2026 |     5 | Mei        | 2115587883.00 |     2241109282.00 |   -5.60
+  2026 |     6 | Juni       | 1373302451.00 |     2115587883.00 |  -35.09
+(6 rows)
+
+Q8: Ranking kategori berdasarkan volume ton
+ category |  qty_ton  |  total_nilai  | volume_rank
+----------+-----------+---------------+-------------
+ Arang    | 47440.547 | 1515764733.00 |           1
+ Kopi     | 38650.767 | 1141866521.00 |           2
+ Karet    | 34632.039 | 1156908567.00 |           3
+ Kayu     | 29710.064 | 1203731119.00 |           4
+ Kakao    | 26676.068 |  859488351.00 |           5
+ Sawit    | 21734.869 | 1810081976.00 |           6
+ Tekstil  | 21215.825 |  912998131.00 |           7
+ Nikel    | 20549.057 | 1094551359.00 |           8
+ Rempah   | 17982.985 |  668433087.00 |           9
+ Rotan    | 16538.313 |  984868614.00 |          10
+ Batubara |  8263.596 |  520972318.00 |          11
+(11 rows)
+
+Q9: Akumulasi volume ton harian per tahun
+  tanggal   | tahun |  qty_ton  | running_qty_ton
+------------+-------+-----------+-----------------
+ 2026-01-01 |  2026 |   312.232 |         312.232
+ 2026-01-02 |  2026 |     4.354 |         316.586
+ 2026-01-03 |  2026 |     4.217 |         320.803
+ 2026-01-04 |  2026 |  3170.000 |        3490.803
+ 2026-01-05 |  2026 |   412.000 |        3902.803
+ 2026-01-06 |  2026 |   259.000 |        4161.803
+ 2026-01-07 |  2026 |  1762.000 |        5923.803
+ 2026-01-08 |  2026 |     1.842 |        5925.645
+ 2026-01-09 |  2026 |     0.093 |        5925.738
+ 2026-01-10 |  2026 |  7020.603 |       12946.341
+ 2026-01-11 |  2026 |  1097.306 |       14043.647
+ 2026-01-12 |  2026 |     4.491 |       14048.138
+ 2026-01-13 |  2026 |     0.155 |       14048.293
+ 2026-01-14 |  2026 |    96.000 |       14144.293
+ 2026-01-15 |  2026 |  3162.753 |       17307.046
+ 2026-01-16 |  2026 | 11325.000 |       28632.046
+ 2026-01-17 |  2026 |     3.874 |       28635.920
+ 2026-01-18 |  2026 |   469.379 |       29105.299
+ 2026-01-19 |  2026 |     0.121 |       29105.420
+ 2026-01-21 |  2026 |   708.000 |       29813.420
+ 2026-01-22 |  2026 |   291.306 |       30104.726
+ 2026-01-23 |  2026 |   297.280 |       30402.006
+ 2026-01-24 |  2026 |  6372.000 |       36774.006
+ 2026-01-25 |  2026 |  2500.000 |       39274.006
+ 2026-01-26 |  2026 |  4089.000 |       43363.006
+ 2026-01-27 |  2026 |  4816.000 |       48179.006
+ 2026-01-28 |  2026 |  3899.000 |       52078.006
+ 2026-02-01 |  2026 |  1424.093 |       53502.099
+ 2026-02-02 |  2026 |  4829.772 |       58331.871
+ 2026-02-04 |  2026 |  5407.937 |       63739.808
+ 2026-02-06 |  2026 |   223.188 |       63962.996
+ 2026-02-10 |  2026 |  5235.867 |       69198.863
+ 2026-02-11 |  2026 |  1428.000 |       70626.863
+ 2026-02-12 |  2026 |    83.000 |       70709.863
+ 2026-02-13 |  2026 |  3399.000 |       74108.863
+ 2026-02-14 |  2026 |  3148.000 |       77256.863
+ 2026-02-15 |  2026 |   450.000 |       77706.863
+ 2026-02-16 |  2026 |  3873.073 |       81579.936
+ 2026-02-18 |  2026 |  4346.000 |       85925.936
+ 2026-02-19 |  2026 |  4202.000 |       90127.936
+ 2026-02-20 |  2026 |  1182.000 |       91309.936
+ 2026-02-21 |  2026 |   819.953 |       92129.889
+ 2026-02-22 |  2026 |     3.861 |       92133.750
+ 2026-02-23 |  2026 |   211.000 |       92344.750
+ 2026-02-24 |  2026 |  2392.673 |       94737.423
+ 2026-02-25 |  2026 |  3406.000 |       98143.423
+ 2026-02-26 |  2026 |   210.545 |       98353.968
+ 2026-02-28 |  2026 |   355.671 |       98709.639
+ 2026-03-03 |  2026 |  3533.000 |      102242.639
+ 2026-03-04 |  2026 |     3.337 |      102245.976
+ 2026-03-05 |  2026 |  4211.000 |      106456.976
+ 2026-03-06 |  2026 |  6632.847 |      113089.823
+ 2026-03-07 |  2026 |   336.732 |      113426.555
+ 2026-03-09 |  2026 |  4583.340 |      118009.895
+ 2026-03-10 |  2026 |  1090.000 |      119099.895
+ 2026-03-11 |  2026 |  3057.494 |      122157.389
+ 2026-03-12 |  2026 |     0.059 |      122157.448
+ 2026-03-14 |  2026 |   368.000 |      122525.448
+ 2026-03-18 |  2026 |  3345.046 |      125870.494
+ 2026-03-19 |  2026 |     0.069 |      125870.563
+ 2026-03-20 |  2026 |     3.087 |      125873.650
+ 2026-03-24 |  2026 |     1.983 |      125875.633
+ 2026-03-25 |  2026 |     1.918 |      125877.551
+ 2026-03-26 |  2026 |     0.422 |      125877.973
+ 2026-03-27 |  2026 |    62.000 |      125939.973
+ 2026-03-28 |  2026 |  7694.564 |      133634.537
+ 2026-04-01 |  2026 |   410.978 |      134045.515
+ 2026-04-02 |  2026 |  4834.000 |      138879.515
+ 2026-04-03 |  2026 |  3099.000 |      141978.515
+ 2026-04-04 |  2026 |  8751.000 |      150729.515
+ 2026-04-05 |  2026 |  4860.000 |      155589.515
+ 2026-04-06 |  2026 |  4888.043 |      160477.558
+ 2026-04-07 |  2026 |   349.483 |      160827.041
+ 2026-04-08 |  2026 |    55.000 |      160882.041
+ 2026-04-09 |  2026 |  4246.000 |      165128.041
+ 2026-04-12 |  2026 |  4306.000 |      169434.041
+ 2026-04-14 |  2026 |  2946.000 |      172380.041
+ 2026-04-15 |  2026 |   204.000 |      172584.041
+ 2026-04-16 |  2026 |   698.000 |      173282.041
+ 2026-04-17 |  2026 |     0.039 |      173282.080
+ 2026-04-19 |  2026 |  1379.416 |      174661.496
+ 2026-04-20 |  2026 |  8419.000 |      183080.496
+ 2026-04-21 |  2026 |  2570.000 |      185650.496
+ 2026-04-22 |  2026 |  1680.000 |      187330.496
+ 2026-04-23 |  2026 |  1756.473 |      189086.969
+ 2026-04-24 |  2026 |     0.454 |      189087.423
+ 2026-04-25 |  2026 |   854.000 |      189941.423
+ 2026-04-26 |  2026 |  3679.000 |      193620.423
+ 2026-04-27 |  2026 |  3899.000 |      197519.423
+ 2026-04-28 |  2026 |   553.000 |      198072.423
+ 2026-05-02 |  2026 |   567.683 |      198640.106
+ 2026-05-03 |  2026 |  4276.970 |      202917.076
+ 2026-05-04 |  2026 |  2318.000 |      205235.076
+ 2026-05-06 |  2026 |    90.000 |      205325.076
+ 2026-05-07 |  2026 |  1715.000 |      207040.076
+ 2026-05-08 |  2026 |     0.942 |      207041.018
+ 2026-05-09 |  2026 |  4745.000 |      211786.018
+ 2026-05-10 |  2026 |   552.483 |      212338.501
+ 2026-05-11 |  2026 |  1420.000 |      213758.501
+ 2026-05-14 |  2026 |   926.837 |      214685.338
+(100 rows)
+
+Q10: Produk teratas per negara tujuan dengan RANK
+ destination_country |     product_name     | category |  qty_ton  | total_nilai  | product_rank
+---------------------+----------------------+----------+-----------+--------------+--------------
+ Amerika Serikat     | Biji Kakao           | Kakao    |  4918.000 | 183329542.00 |            1
+ Amerika Serikat     | RSS Karet Lembaran   | Karet    |  4202.121 |  47604337.00 |            2
+ Amerika Serikat     | Crude Palm Oil (CPO) | Sawit    |  4052.000 |  67644088.00 |            3
+ Arab Saudi          | Kopi Arabika         | Kopi     |  7929.937 | 518118746.00 |            1
+ Arab Saudi          | Biji Kakao           | Kakao    |  5102.000 |  68472965.00 |            2
+ Arab Saudi          | Tekstil Garmen       | Tekstil  |  4063.094 | 251599189.00 |            3
+ Bangladesh          | Rempah Cengkeh       | Rempah   |  6091.000 | 253485718.00 |            1
+ Bangladesh          | Feronikel            | Nikel    |  4751.000 | 247441582.00 |            2
+ Bangladesh          | Kopi Arabika         | Kopi     |  3996.724 |  90332224.00 |            3
+ Belanda             | Rotan Mentah         | Rotan    |  6214.000 | 299530597.00 |            1
+ Belanda             | Tekstil Garmen       | Tekstil  |  4505.000 |  99236140.00 |            2
+ Belanda             | Furniture Rotan      | Rotan    |  3344.000 | 147039024.00 |            3
+ Belgia              | Feronikel            | Nikel    |  4912.000 |  95174656.00 |            1
+ Belgia              | Kayu Gergajian       | Kayu     |  4473.000 |  73572923.00 |            2
+ Belgia              | Arang Batok Kelapa   | Arang    |  2553.000 |  56773082.00 |            3
+ China               | Kopi Arabika         | Kopi     | 12270.000 | 197628145.00 |            1
+ China               | Arang Kayu           | Arang    |  8589.000 | 123400179.00 |            2
+ China               | Lateks Pekat         | Karet    |  8260.266 | 173628773.00 |            3
+ India               | Arang Batok Kelapa   | Arang    |  3344.412 |  63020612.00 |            1
+ India               | Kopi Robusta         | Kopi     |  2989.000 |  53691407.00 |            2
+ India               | Arang Kayu           | Arang    |  2597.000 |  37183846.00 |            3
+ Jerman              | Kopi Arabika         | Kopi     |  4049.000 | 114304119.00 |            1
+ Jerman              | Kayu Lapis (Plywood) | Kayu     |  3148.000 | 186163276.00 |            2
+ Jerman              | Biji Kakao           | Kakao    |  1997.000 |  56024311.00 |            3
+ Korea Selatan       | Arang Kayu           | Arang    |  6273.237 | 180440919.00 |            1
+ Korea Selatan       | Biji Kakao           | Kakao    |  5485.000 |  81656099.00 |            2
+ Korea Selatan       | RSS Karet Lembaran   | Karet    |  5334.000 | 172027224.00 |            3
+ Singapura           | Biji Kakao           | Kakao    |  6219.072 | 299471197.00 |            1
+ Singapura           | Kayu Lapis (Plywood) | Kayu     |  4651.306 |  53045428.00 |            2
+ Singapura           | Arang Batok Kelapa   | Arang    |  4317.842 | 228841454.00 |            3
+ Sri Lanka           | Rempah Pala          | Rempah   |  4860.000 |  53630100.00 |            1
+ Sri Lanka           | Rotan Mentah         | Rotan    |  4636.822 | 246401886.00 |            2
+ Sri Lanka           | Bijih Nikel          | Nikel    |  4353.285 | 218164720.00 |            3
+(33 rows)
+
+10 QUERY ANALITIK SELESAI

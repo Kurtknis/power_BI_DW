@@ -1,71 +1,72 @@
-
-=== VALIDASI WAREHOUSE ===
-
-V1: Row count fact_penjualan vs clean_data (harus sama)
- baris_clean_data | baris_fact | selisih 
-------------------+------------+---------
-             4260 |       4260 |       0
+MSC WAREHOUSE VALIDATION
+ clean_rows | fact_rows | passed
+------------+-----------+--------
+        271 |       271 | t
 (1 row)
 
-V2: Orphan FK ke dim_tanggal (harus 0)
- pelanggaran 
--------------
-           0
+ duplicate_shipment_ids | passed
+------------------------+--------
+                      0 | t
 (1 row)
 
-V3: Orphan FK ke dim_produk (harus 0)
- pelanggaran 
--------------
-           0
+ orphan_foreign_keys | passed
+---------------------+--------
+                   0 | t
 (1 row)
 
-V4: Orphan FK ke dim_pelanggan (harus 0)
- pelanggaran 
--------------
-           0
+ clean_total_nilai | fact_total_nilai | passed
+-------------------+------------------+--------
+    11869664776.00 |   11869664776.00 | t
 (1 row)
 
-V5: Orphan FK ke dim_saluran (harus 0)
- pelanggaran 
--------------
-           0
+ clean_qty_ton | fact_qty_ton | passed
+---------------+--------------+--------
+    283394.130 |   283394.130 | t
 (1 row)
 
-V6: Mismatch total_harga di fact (harus 0)
- pelanggaran 
--------------
-           0
+ null_foreign_keys | passed
+-------------------+--------
+                 0 | t
 (1 row)
 
-V7: SUM total_harga clean_data vs fact (selisih harus 0)
- sum_clean  |  sum_fact  | selisih 
-------------+------------+---------
- 3366404000 | 3366404000 |       0
+ invalid_measures | passed
+------------------+--------
+                0 | t
 (1 row)
 
-V8: Duplikat transaction_id di fact (harus 0)
- pelanggaran 
--------------
-           0
+ min_shipment_date | max_shipment_date | calendar_days
+-------------------+-------------------+---------------
+ 2026-01-01        | 2026-06-28        |           365
 (1 row)
 
-V9: tanggal_key di fact tidak ada di dim_tanggal (harus 0)
- pelanggaran 
--------------
-           0
-(1 row)
+      table_name      | row_count
+----------------------+-----------
+ clean_data           |       271
+ dim_customer         |        16
+ dim_date             |       366
+ dim_destination_port |        13
+ dim_origin_port      |        10
+ dim_packaging        |         6
+ dim_product          |        23
+ dim_status           |         5
+ dim_vessel           |        13
+ fact_shipment        |       271
+(10 rows)
 
-
---- Ukuran tabel ---
-     tabel      | estimasi_baris 
-----------------+----------------
- clean_data     |           4260
- dim_pelanggan  |           4125
- dim_produk     |             22
- dim_saluran    |             15
- dim_tanggal    |            731
- fact_penjualan |           4260
+   attribute_name    | value_count
+---------------------+-------------
+ category            |          11
+ destination_country |          11
+ origin_port         |           9
+ status              |           5
+ unit                |           2
+ vessel              |          12
 (6 rows)
 
-
-=== VALIDASI SELESAI ===
+ constraint_type | constraint_count
+-----------------+------------------
+ c               |                4
+ f               |               11
+ p               |                1
+ u               |                1
+(4 rows)

@@ -1,160 +1,60 @@
-"""
-Playwright headless screenshot untuk semua state dashboard Toko Maju.
-Menyimpan ke docs/screenshots/ .
+"""Capture the MSC dashboard with Playwright after Streamlit is running."""
 
-Prasyarat:
-    pip install playwright
-    playwright install chromium
-
-Jalankan setelah dashboard berjalan:
-    streamlit run dashboard/app.py &
-    python scripts/capture_dashboard.py
-"""
+from __future__ import annotations
 
 import asyncio
-import sys
-import time
+import os
+import shutil
 from pathlib import Path
 
-BASE_URL  = "http://localhost:8501"
-OUT_DIR   = Path(__file__).parent.parent / "docs" / "screenshots"
-WAIT_MS   = 3500   # ms tunggu setelah aksi sebelum screenshot
+from playwright.async_api import async_playwright
 
-try:
-    from playwright.async_api import async_playwright, TimeoutError as PWTimeout
-except ImportError:
-    print("Playwright belum ter-install.")
-    print("Jalankan: pip install playwright && playwright install chromium")
-    sys.exit(1)
+ROOT = Path(__file__).resolve().parent.parent
+BASE_URL = os.getenv("DASHBOARD_URL", "http://127.0.0.1:8501")
+OUT_DIR = ROOT / "docs" / "screenshots"
 
 
-async def wait_ready(page, ms: int = WAIT_MS) -> None:
-    """Tunggu network idle + delay tambahan agar chart Plotly selesai render."""
-    await page.wait_for_load_state("networkidle", timeout=30_000)
-    await page.wait_for_timeout(ms)
-
-
-async def capture(page, name: str) -> None:
+async def capture(page, name: str, full_page: bool = False) -> None:
     path = OUT_DIR / f"{name}.png"
-    await page.screenshot(path=str(path), full_page=False)
-    print(f"  Disimpan: {path.name}")
+    await page.screenshot(path=str(path), full_page=full_page)
+    print(f"Saved {path.relative_to(ROOT)}")
 
 
-async def capture_full(page, name: str) -> None:
-    path = OUT_DIR / f"{name}.png"
-    await page.screenshot(path=str(path), full_page=True)
-    print(f"  Disimpan: {path.name} (full page)")
-
-
-async def main():
+async def main() -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
+    async with async_playwright() as playwright:
+        browser_path = shutil.which("google-chrome") or shutil.which("chromium") or shutil.which("chromium-browser")
+        launch_options = {"headless": True}
+        if browser_path:
+            launch_options["executable_path"] = browser_path
+        browser = await playwright.chromium.launch(**launch_options)
+        page = await browser.new_page(viewport={"width": 1440, "height": 1000}, device_scale_factor=1)
+        errors: list[str] = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        response = await page.goto(BASE_URL, wait_until="domcontentloaded", timeout=60_000)
+        if response is None or response.status >= 400:
+            raise RuntimeError(f"Dashboard returned an unsuccessful response: {None if response is None else response.status}")
+        await page.get_by_text("Shipment Intelligence", exact=True).wait_for(timeout=60_000)
+        await page.wait_for_timeout(5000)
+        if await page.get_by_text("Exception", exact=False).count():
+            raise RuntimeError("Streamlit displayed an exception; screenshot capture stopped.")
 
-    async with async_playwright() as pw:
-        # Gunakan Chrome sistem jika Playwright chromium belum di-install
-        import shutil
-        chrome_path = (
-            shutil.which("google-chrome")
-            or shutil.which("chromium-browser")
-            or shutil.which("chromium")
-        )
-        launch_kwargs = {"headless": True}
-        if chrome_path:
-            launch_kwargs["executable_path"] = chrome_path
-        browser = await pw.chromium.launch(**launch_kwargs)
-        ctx = await browser.new_context(
-            viewport={"width": 1400, "height": 900},
-            device_scale_factor=1.5,
-        )
-        page = await ctx.new_page()
-
-        # --- D1: Dashboard penuh (default, semua filter aktif) ---
-        print("Membuka dashboard ...")
-        await page.goto(BASE_URL, wait_until="domcontentloaded")
-        await wait_ready(page, 5000)
-        print("Mengambil screenshot ...")
-
-        await capture_full(page, "D1_dashboard_full")
-
-        # --- D2: KPI cards (crop viewport ke baris atas) ---
-        await page.set_viewport_size({"width": 1400, "height": 320})
-        await page.wait_for_timeout(500)
-        await capture(page, "D2_kpi_cards")
-        await page.set_viewport_size({"width": 1400, "height": 900})
-
-        # --- D3: Grafik tren bulanan ---
-        # Scroll ke seksi tren
-        await page.evaluate("window.scrollTo(0, 350)")
+        await capture(page, "D1_dashboard_full", full_page=True)
+        await capture(page, "D2_overview")
+        await page.get_by_text("Komposisi Muatan dan Status", exact=True).scroll_into_view_if_needed()
+        await page.wait_for_timeout(800)
+        await capture(page, "D3_composition_and_status")
+        await page.get_by_text("Model Data", exact=True).click()
         await page.wait_for_timeout(600)
-        await capture(page, "D3_tren_bulanan")
-
-        # --- D4: Bar kategori ---
-        await page.evaluate("window.scrollTo(0, 350)")
+        await page.get_by_text("Koneksi dan Asumsi", exact=True).click()
+        await page.wait_for_timeout(600)
+        await page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
         await page.wait_for_timeout(400)
-        await capture(page, "D4_bar_kategori")
-
-        # --- D5: Distribusi (donut, kota, heatmap) ---
-        await page.evaluate("window.scrollTo(0, 750)")
-        await page.wait_for_timeout(600)
-        await capture(page, "D5_distribusi")
-
-        # --- D6: Tabel top-10 produk ---
-        await page.evaluate("window.scrollTo(0, 1200)")
-        await page.wait_for_timeout(500)
-        await capture(page, "D6_tabel_produk")
-
-        # --- D7: Expander Insight Bisnis ---
-        await page.evaluate("window.scrollTo(0, 1700)")
-        await page.wait_for_timeout(500)
-        await capture(page, "D7_insight_bisnis")
-
-        # --- D8: Expander Model Data ---
-        # Klik expander Model Data
-        try:
-            model_btn = page.get_by_text("Model Data — Star Schema")
-            await model_btn.click()
-            await page.wait_for_timeout(1000)
-            await page.evaluate("window.scrollTo(0, 2200)")
-            await page.wait_for_timeout(500)
-            await capture(page, "D8_model_data")
-        except Exception as e:
-            print(f"  Model Data expander: {e} — lewati")
-
-        # --- D9: Expander Koneksi ---
-        try:
-            conn_btn = page.get_by_text("Koneksi Database")
-            await conn_btn.click()
-            await page.wait_for_timeout(800)
-            await page.evaluate("window.scrollTo(0, 999999)")
-            await page.wait_for_timeout(400)
-            await capture(page, "D9_koneksi")
-        except Exception as e:
-            print(f"  Koneksi expander: {e} — lewati")
-
-        # --- D10: State saat slicer aktif (filter tahun = 2024 saja) ---
-        # Kembali ke atas
-        await page.evaluate("window.scrollTo(0, 0)")
-        await page.goto(BASE_URL, wait_until="domcontentloaded")
-        await wait_ready(page, 4000)
-
-        # Cari semua multiselect di sidebar dan hapus 2023 dari tahun
-        try:
-            # Klik × pada chip "2023" di multiselect tahun
-            chips = await page.locator(
-                "section[data-testid='stSidebar'] span[data-baseweb='tag']"
-            ).all()
-            if chips:
-                # Chip pertama biasanya tahun pertama
-                close_btn = chips[0].locator("span[role='presentation']")
-                await close_btn.click()
-                await wait_ready(page, 3000)
-        except Exception as e:
-            print(f"  Slicer click: {e}")
-
-        await capture_full(page, "D10_slicer_tahun_aktif")
-
+        await capture(page, "D4_model_and_connection", full_page=True)
         await browser.close()
-
-    print(f"\nSelesai. {len(list(OUT_DIR.glob('*.png')))} screenshot tersimpan di {OUT_DIR}")
+        if errors:
+            raise RuntimeError("Browser JavaScript errors: " + " | ".join(errors))
+    print(f"Screenshots ready in {OUT_DIR}")
 
 
 if __name__ == "__main__":

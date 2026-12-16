@@ -1,0 +1,15 @@
+                                                                         List of relations
+ Schema |         Name         | Type  | Owner  | Persistence | Access method |    Size    |                              Description                              
+--------+----------------------+-------+--------+-------------+---------------+------------+-----------------------------------------------------------------------
+ public | clean_data           | table | dwuser | permanent   | heap          | 152 kB     | Shipment MSC yang telah dinormalisasi oleh ETL Python.
+ public | dim_customer         | table | dwuser | permanent   | heap          | 8192 bytes | 
+ public | dim_date             | table | dwuser | permanent   | heap          | 48 kB      | 
+ public | dim_destination_port | table | dwuser | permanent   | heap          | 8192 bytes | 
+ public | dim_origin_port      | table | dwuser | permanent   | heap          | 8192 bytes | 
+ public | dim_packaging        | table | dwuser | permanent   | heap          | 8192 bytes | 
+ public | dim_product          | table | dwuser | permanent   | heap          | 8192 bytes | 
+ public | dim_status           | table | dwuser | permanent   | heap          | 8192 bytes | 
+ public | dim_vessel           | table | dwuser | permanent   | heap          | 8192 bytes | 
+ public | fact_shipment        | table | dwuser | permanent   | heap          | 80 kB      | Grain: satu baris per shipment_id, satu shipment produk pada CSV MSC.
+(10 rows)
+
